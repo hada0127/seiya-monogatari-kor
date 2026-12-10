@@ -1,0 +1,6 @@
+original/
+output/
+temp/
+.venv/
+__pycache__/
+*.pyc
