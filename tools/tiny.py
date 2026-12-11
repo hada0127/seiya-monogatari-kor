@@ -75,6 +75,11 @@ def _tile(bm):
     h, w = bm.shape
     y0 = 8 - h
     a[y0:y0 + h, 0:w][bm] = FG
+    return _pack(a)
+
+
+def _pack(a):
+    """8x8 colour indices -> 32-byte PCE tile."""
     out = bytearray(32)
     for r in range(8):
         for c in range(8):

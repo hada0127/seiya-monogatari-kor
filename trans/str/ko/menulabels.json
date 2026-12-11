@@ -1,0 +1,442 @@
+{
+ "note": "8px menu labels (English in the original too). at = module address (offset + $6000), len = bytes rewritten in place. pairs: [original, Korean]; pad = keep the original column width with spaces (numbers are drawn at fixed columns later). sec/off = absolute sector + offset (save UI overlays, printed with that module's lookup).",
+ "items": [
+  {
+   "mod": "B",
+   "at": "a2cd",
+   "len": 8,
+   "pairs": [
+    [
+     "TREASURE",
+     "   보물"
+    ]
+   ]
+  },
+  {
+   "mod": "B",
+   "at": "a2d6",
+   "len": 6,
+   "pairs": [
+    [
+     "  TOOL",
+     "   도구"
+    ]
+   ]
+  },
+  {
+   "mod": "B",
+   "at": "a2dd",
+   "len": 6,
+   "pairs": [
+    [
+     " HOLIX",
+     "  호릭스"
+    ]
+   ]
+  },
+  {
+   "mod": "B",
+   "at": "a2e4",
+   "len": 7,
+   "pairs": [
+    [
+     " WEAPON",
+     "   무기"
+    ]
+   ]
+  },
+  {
+   "mod": "B",
+   "at": "a2ec",
+   "len": 6,
+   "pairs": [
+    [
+     " ARMOR",
+     "  방어구"
+    ]
+   ]
+  },
+  {
+   "mod": "B",
+   "at": "a2f3",
+   "len": 7,
+   "pairs": [
+    [
+     "TRINKET",
+     "  장신구"
+    ]
+   ]
+  },
+  {
+   "mod": "B",
+   "at": "a2fb",
+   "len": 6,
+   "pairs": [
+    [
+     " MAGIC",
+     "   마법"
+    ]
+   ]
+  },
+  {
+   "mod": "B",
+   "at": "a302",
+   "len": 7,
+   "pairs": [
+    [
+     " STATUS",
+     "   상태"
+    ]
+   ]
+  },
+  {
+   "mod": "B",
+   "at": "a30a",
+   "len": 6,
+   "pairs": [
+    [
+     " EQUIP",
+     "   장비"
+    ]
+   ]
+  },
+  {
+   "mod": "B",
+   "at": "a311",
+   "len": 7,
+   "pairs": [
+    [
+     "MESSAGE",
+     "  메시지"
+    ]
+   ]
+  },
+  {
+   "mod": "B",
+   "at": "a319",
+   "len": 6,
+   "pairs": [
+    [
+     "  SAVE",
+     "   저장"
+    ]
+   ]
+  },
+  {
+   "mod": "B",
+   "at": "a320",
+   "len": 6,
+   "pairs": [
+    [
+     "  LOAD",
+     "  불러오기"
+    ]
+   ]
+  },
+  {
+   "mod": "A",
+   "at": "9f5a",
+   "len": 8,
+   "pairs": [
+    [
+     "TREASURE",
+     "   보물"
+    ]
+   ]
+  },
+  {
+   "mod": "A",
+   "at": "9f63",
+   "len": 6,
+   "pairs": [
+    [
+     "  TOOL",
+     "   도구"
+    ]
+   ]
+  },
+  {
+   "mod": "A",
+   "at": "9f6a",
+   "len": 6,
+   "pairs": [
+    [
+     " HOLIX",
+     "  호릭스"
+    ]
+   ]
+  },
+  {
+   "mod": "A",
+   "at": "9f71",
+   "len": 7,
+   "pairs": [
+    [
+     " WEAPON",
+     "   무기"
+    ]
+   ]
+  },
+  {
+   "mod": "A",
+   "at": "9f79",
+   "len": 6,
+   "pairs": [
+    [
+     " ARMOR",
+     "  방어구"
+    ]
+   ]
+  },
+  {
+   "mod": "A",
+   "at": "9f80",
+   "len": 7,
+   "pairs": [
+    [
+     "TRINKET",
+     "  장신구"
+    ]
+   ]
+  },
+  {
+   "mod": "A",
+   "at": "9f88",
+   "len": 6,
+   "pairs": [
+    [
+     " MAGIC",
+     "   마법"
+    ]
+   ]
+  },
+  {
+   "mod": "A",
+   "at": "9f8f",
+   "len": 7,
+   "pairs": [
+    [
+     " STATUS",
+     "   상태"
+    ]
+   ]
+  },
+  {
+   "mod": "A",
+   "at": "9f97",
+   "len": 6,
+   "pairs": [
+    [
+     " EQUIP",
+     "   장비"
+    ]
+   ]
+  },
+  {
+   "mod": "A",
+   "at": "9f9e",
+   "len": 7,
+   "pairs": [
+    [
+     "MESSAGE",
+     "  메시지"
+    ]
+   ]
+  },
+  {
+   "mod": "A",
+   "at": "9fa6",
+   "len": 6,
+   "pairs": [
+    [
+     "  SAVE",
+     "   저장"
+    ]
+   ]
+  },
+  {
+   "mod": "A",
+   "at": "9fad",
+   "len": 6,
+   "pairs": [
+    [
+     "  LOAD",
+     "  불러오기"
+    ]
+   ]
+  },
+  {
+   "mod": "B",
+   "at": "be2a",
+   "len": 109,
+   "pad": true,
+   "pairs": [
+    [
+     "INT ",
+     "지력"
+    ],
+    [
+     "STR ",
+     "근력"
+    ],
+    [
+     "AGL ",
+     "민첩"
+    ],
+    [
+     "POW ",
+     "공격"
+    ],
+    [
+     "DEF ",
+     "방어"
+    ]
+   ]
+  },
+  {
+   "mod": "B",
+   "at": "d715",
+   "len": 145,
+   "pad": true,
+   "pairs": [
+    [
+     "HIT POINT    ",
+     "체력"
+    ],
+    [
+     "INTELIGENCE   ",
+     "지력"
+    ],
+    [
+     "STRENGTH      ",
+     "근력"
+    ],
+    [
+     "AGILITY       ",
+     "민첩"
+    ],
+    [
+     "ATTACK POWER  ",
+     "공격력"
+    ],
+    [
+     "DEFENCE POWER ",
+     "방어력"
+    ]
+   ]
+  },
+  {
+   "mod": "B",
+   "at": "db4c",
+   "len": 40,
+   "pairs": [
+    [
+     "TREASURE",
+     "보물"
+    ],
+    [
+     "TOOL",
+     "도구"
+    ],
+    [
+     "HOLIX",
+     "호릭스"
+    ],
+    [
+     "WEAPON",
+     "무기"
+    ],
+    [
+     "ARMOR",
+     "방어구"
+    ],
+    [
+     "TRINKET",
+     "장신구"
+    ]
+   ]
+  },
+  {
+   "mod": "B",
+   "at": "db75",
+   "len": 97,
+   "pad": true,
+   "pairs": [
+    [
+     "MAGIC POWER",
+     "마력"
+    ],
+    [
+     "ETHER   ",
+     "이테르"
+    ],
+    [
+     "VAJYU   ",
+     "바유"
+    ],
+    [
+     "TEZHAS  ",
+     "테자스"
+    ],
+    [
+     "ABERTH  ",
+     "아바스"
+    ],
+    [
+     "PRITIVY ",
+     "프리티비"
+    ]
+   ]
+  },
+  {
+   "mod": "B",
+   "at": "dbd7",
+   "len": 28,
+   "pairs": [
+    [
+     "<MAGIC SCROLL TO NEED HOLIX>",
+     "       <마법서에 필요한 호릭스>"
+    ]
+   ]
+  },
+  {
+   "mod": "B",
+   "at": "11320",
+   "len": 13,
+   "pairs": [
+    [
+     " FAST",
+     " 빠름"
+    ],
+    [
+     "NORMAL",
+     " 보통"
+    ]
+   ]
+  },
+  {
+   "sec": 5283,
+   "off": "6e3",
+   "mod": "B",
+   "len": 4,
+   "pairs": [
+    [
+     "TIME",
+     "  시간"
+    ]
+   ]
+  },
+  {
+   "sec": 5284,
+   "off": "6e3",
+   "mod": "A",
+   "len": 4,
+   "pairs": [
+    [
+     "TIME",
+     "  시간"
+    ]
+   ]
+  }
+ ]
+}

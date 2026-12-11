@@ -88,8 +88,9 @@ def _bank(bank, addr):
     return (bank - 0x82) * 0x2000 + addr - 0xC000
 
 
-def build(t2, orig, onebyte, encs, names):
-    """encs: {'A': encoder, 'B': encoder} of the module string tables; names: Korean party names."""
+def build(t2, orig, onebyte, encs, names, extra=()):
+    """encs: {'A': encoder, 'B': encoder} of the module string tables; names: Korean party names;
+    extra: more (1-byte code, menu tile) entries (tools/menulabel.py)."""
     cmap, _, _ = tiny.layout(orig, onebyte, names)
     rep = []
     for mod, s in SITES.items():
@@ -103,7 +104,8 @@ def build(t2, orig, onebyte, encs, names):
         assert words[codes.index(0xB1)] == MENU_OFS + 0x26, (mod, hex(words[codes.index(0xB1)]))  # ア
         keep = [(c, w) for c, w in zip(codes[:-1], words) if not 0xA1 <= c <= 0xDF]
         one = [(0xA1 + i, MENU_OFS + cmap[c]) for i, c in enumerate(onebyte) if is_hangul(c)]
-        tab1 = keep + one
+        tab1 = keep + one + list(extra)
+        assert len({c for c, _ in tab1}) == len(tab1), mod
         enc = encs[mod]
         two = sorted({ch for n in names for ch in n if is_hangul(ch) and ch not in onebyte})
         pairs = b''.join(enc.char(ch) for ch in two)
