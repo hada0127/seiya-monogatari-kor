@@ -159,6 +159,11 @@ def module_ko(t2):
     return [(a, s, '' if not s else names.get(s) or cmds[s]) for a, s in mlist(m)]
 
 
+def party_names(t2):
+    """Korean party names (module list entries before the item names); t2 = original module 139."""
+    return [k for a, _, k in module_ko(t2) if MLIST['start'] < a < 0x9A99]
+
+
 def hchars(texts):
     return {ch for t in texts for ch in t if 0xAC00 <= ord(ch) <= 0xD7A3}
 
@@ -253,6 +258,7 @@ def build(t2, onebyte, field_r0):
     import hangul
     msgs_ko, en_ko, _ = load_ko()
     mk = module_ko(t2)
+    party = party_names(t2)
     var = variants(t2)
     vchars = {}
     for h, secs in var.items():
@@ -301,7 +307,7 @@ def build(t2, onebyte, field_r0):
                 i = m0.find(pat, i + 1)
     assert npatch == len(MLIST['bases']), npatch
     import tiny
-    rep.append(tiny.build(t2, onebyte, enc, [k for a, _, k in mk if MLIST['start'] < a < 0x9A99]))
+    rep.append(tiny.build(t2, onebyte, enc, party))
     # glyph regions
     pos = 0
     for n, bank, ad in regs:

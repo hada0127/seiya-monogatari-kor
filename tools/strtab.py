@@ -84,7 +84,10 @@ MODTABS = {
     'B': dict(sec=34, sections=[
         dict(name='names', kind='list', bank=None, start=0xB097, end=0xB8C6, kata=True,
              bases=[(0x712B, 0x712F, 0xB096), (0x7136, 0x713A, 0xB0AD), (0x7141, 0x7145, 0xB71E),
-                    (0x1117E, 0x11182, 0xB096)]),
+                    (0x1117E, 0x11182, 0xB096), (0xBCA9, 0xBCAD, 0xB0AD), (0xD504, 0xD508, 0xB0AD),
+                    (0x117B1, 0x117B5, 0xB0AD),
+                    # spells: base = the terminator before サーチ (dialogue escape, magic menu)
+                    (0x7265, 0x7269, 0xB67B), (0xD2D9, 0xD2DD, 0xB67B)]),
         dict(name='menu', kind='fixed', bank=None, start=0xD8FC, end=0xD91D, kata=False),
         dict(name='sys1', kind='fixed', bank=None, start=0xD91D, end=0xDB4C, kata=False),
         dict(name='sys2', kind='fixed', bank=None, start=0xDC02, end=0xDE78, kata=False),
@@ -96,7 +99,8 @@ MODTABS = {
     # shown by its menu (location box, items). Translations are B's.
     'A': dict(sec=58, ko_from='B', sections=[
         dict(name='names', kind='list', bank=None, start=0xAE77, end=0xB6A6, kata=True,
-             bases=[(0x6EC2, 0x6EC6, 0xAE76), (0x6ECD, 0x6ED1, 0xAE8D), (0x6ED8, 0x6EDC, 0xB4FE)]),
+             bases=[(0x6EC2, 0x6EC6, 0xAE76), (0x6ECD, 0x6ED1, 0xAE8D), (0x6ED8, 0x6EDC, 0xB4FE),
+                    (0x6FFC, 0x7000, 0xB45B)]),
         dict(name='desc', kind='ptr', bank=0x86, org=0xC000, table=(0xC004, 0xC138), start=0xC138,
              end=0xCBE8, kata=False),
     ]),
@@ -201,7 +205,12 @@ def apply(t2, mod, enc):
         w(boff + sec['start'] - org, bytes(out) + bytes(sec['end'] - sec['start'] - len(out)))
         if sec['kind'] == 'list':
             for lo, hi, target in sec['bases']:
-                nt = target if target == sec['start'] - 1 else newaddr[target]
+                if target == sec['start'] - 1:
+                    nt = target
+                elif target in newaddr:
+                    nt = newaddr[target]
+                else:   # the terminator just before an entry
+                    nt = newaddr[target + 1] - 1
                 assert img[lo - ORG] == target & 0xFF and img[hi - ORG] == target >> 8
                 w(lo - ORG, bytes([nt & 0xFF]))
                 w(hi - ORG, bytes([nt >> 8]))

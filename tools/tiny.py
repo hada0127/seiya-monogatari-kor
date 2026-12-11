@@ -92,34 +92,33 @@ def _glyph(font, ch):
     return bdf.cell(g, w=bx + bw, h=7, baseline=7)
 
 
-def build(t2, onebyte, enc, names):
-    """names: Korean party names (shown in the status box). enc: battle module encoder."""
-    font = bdf.load(os.path.join(ROOT, 'font/Galmuri7.bdf'))
-    base = MOD * SEC
-    m = bytes(t2[base:base + 0xC000])
+def layout(t2, onebyte, names):
+    """Glyph tiles of the Korean 8px font: ({char: tile low byte}, kana pool, kept (code, tile) pairs).
+
+    One-byte syllables first, then the other syllables of the party names (sorted). The same tile set
+    copies are used by the field menus (tools/menufont.py), so the order is shared from here.
+    t2 must still hold the original module 139 lookup tables."""
+    m = bytes(t2[MOD * SEC:MOD * SEC + 0xC000])
     codes = m[CODES - 0x6000:CODES - 0x6000 + N]
     tiles = m[TILES - 0x6000:TILES - 0x6000 + N]
     kana = [i for i in range(N) if 0xA1 <= codes[i] <= 0xDF or codes[i] == 0xB0]
     pool = sorted({tiles[i] for i in kana} - {0x8F})   # $18F differs between the tile set copies
     keep = [(codes[i], tiles[i]) for i in range(N) if i not in kana]
-    one = [(c, 0xA1 + i) for i, c in enumerate(onebyte) if is_hangul(c)]
-    two = {}
-    for s in names:
-        for ch in s:
-            b = enc.char(ch)
-            if len(b) == 2:
-                two[ch] = b
+    one = [c for c in onebyte if is_hangul(c)]
+    two = sorted({ch for s in names for ch in s if is_hangul(ch) and ch not in onebyte})
     assert len(one) + len(two) <= len(pool), (len(one), len(two), len(pool))
-    draw = {}
-    t1 = list(keep)
-    for k, (ch, code) in enumerate(one):
-        t1.append((code, pool[k]))
-        draw[pool[k]] = ch
-    t2b = []
-    for k, (ch, b) in enumerate(sorted(two.items())):
-        t = pool[len(one) + k]
-        t2b.append((b[0], b[1], t))
-        draw[t] = ch
+    return {ch: pool[k] for k, ch in enumerate(one + two)}, pool, keep
+
+
+def build(t2, onebyte, enc, names):
+    """names: Korean party names (shown in the status box). enc: battle module encoder."""
+    font = bdf.load(os.path.join(ROOT, 'font/Galmuri7.bdf'))
+    base = MOD * SEC
+    cmap, pool, keep = layout(t2, onebyte, names)
+    draw = {t: ch for ch, t in cmap.items()}
+    t1 = list(keep) + [(0xA1 + i, cmap[c]) for i, c in enumerate(onebyte) if is_hangul(c)]
+    t2b = [(*enc.char(ch), t) for ch, t in cmap.items() if ch not in onebyte]
+    one, two = t1[len(keep):], t2b
     src = (f'SPACE = ${SPACE_TILE:02x}\n' + LOOKUP + 'tab1:\n'
            + ''.join(f'        .db ${c:02x}\n' for c, _ in t1) + '        .db 0\ntiles1:\n'
            + ''.join(f'        .db ${t:02x}\n' for _, t in t1)

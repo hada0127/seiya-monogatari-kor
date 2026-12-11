@@ -16,6 +16,8 @@ import strtab
 import battle
 import namescr
 import saveui
+import menufont
+import menuspace
 import money
 import cfgmenu
 import loose
@@ -231,6 +233,8 @@ def build_image(t2):
     print(namescr.build375(t2, onebyte, orig))
     print(narr.build(t2, orig))
     print(money.build(t2, orig))
+    print(menufont.build(t2, orig, onebyte, {'A': enc('A', 'A'), 'B': enc('B')}, battle.party_names(orig)))
+    print(menuspace.build(t2))
     print(minimods.build(t2, onebyte))
     print(ending.build(t2))
     return report
