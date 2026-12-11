@@ -19,6 +19,25 @@ SPACE = 0xA0
 SITES = {'B': dict(sec=34, start=0xA912, table=0xA976, words=0xDB52),
          'A': dict(sec=58, start=0xA342, table=0xA3A6, words=0xDAC9)}
 TABLE_LEN = 127          # original code table incl. its 0 terminator
+EXT_ROOM = 96            # direct codes $01–: routine + words at the end of the freed name list (strtab)
+
+# codes $01..$01+n-1 (never $00/$0D/$24, the printer's own) -> words W3[code-1], no table search
+EXT_SRC = r'''
+ext:    cmp #$01
+        bcc back
+        cmp #LIMIT
+        bcs back
+        dec a
+        asl a
+        tay
+        lda W3,y
+        sta $52
+        lda W3+1,y
+        sta $53
+        jmp ADV
+back:   jmp ONE2
+W3:
+'''
 WORD_BANK = 0x87
 
 LOOKUP = r'''
@@ -49,7 +68,8 @@ f2:     txa
         plx
         jsr adv
         bra fetch
-one:    cly
+one:    jmp EXT
+one2:   cly
 l1:     lda TAB1,y
         beq m1
         cmp ($50)
@@ -88,9 +108,12 @@ def _bank(bank, addr):
     return (bank - 0x82) * 0x2000 + addr - 0xC000
 
 
-def build(t2, orig, onebyte, encs, names, extra=()):
+def build(t2, orig, onebyte, encs, names, direct=()):
     """encs: {'A': encoder, 'B': encoder} of the module string tables; names: Korean party names;
-    extra: more (1-byte code, menu tile) entries (tools/menulabel.py)."""
+    direct: menu tiles of codes $01, $02, ... (tools/menulabel.py; the $0D slot is never looked up)."""
+    import strtab
+    direct = list(direct)
+    assert len(direct) < 0x24 and all(0 <= t < 0x800 for t in direct)
     cmap, _, _ = tiny.layout(orig, onebyte, names)
     rep = []
     for mod, s in SITES.items():
@@ -104,8 +127,9 @@ def build(t2, orig, onebyte, encs, names, extra=()):
         assert words[codes.index(0xB1)] == MENU_OFS + 0x26, (mod, hex(words[codes.index(0xB1)]))  # ア
         keep = [(c, w) for c, w in zip(codes[:-1], words) if not 0xA1 <= c <= 0xDF]
         one = [(0xA1 + i, MENU_OFS + cmap[c]) for i, c in enumerate(onebyte) if is_hangul(c)]
-        tab1 = keep + one + list(extra)
+        tab1 = keep + one
         assert len({c for c, _ in tab1}) == len(tab1), mod
+        assert not any(1 <= c <= len(direct) for c, _ in tab1), mod
         enc = encs[mod]
         two = sorted({ch for n in names for ch in n if is_hangul(ch) and ch not in onebyte})
         pairs = b''.join(enc.char(ch) for ch in two)
@@ -114,16 +138,26 @@ def build(t2, orig, onebyte, encs, names, extra=()):
         wl = [w for _, w in tab1] + [MENU_OFS + cmap[ch] for ch in two]
         assert 2 * len(wl) <= 0xFF and len(wl) <= TABLE_LEN - 1, (mod, len(wl))
 
+        lend = next(x['end'] for x in strtab.MODTABS[mod]['sections'] if x['name'] == 'names')
+        ext = lend - EXT_ROOM
+
         def code_at(t1):
             src = (f'SPACE = ${SPACE:02x}\nN1 = {len(tab1)}\nTAB1 = ${t1:04x}\nTAB2 = ${t1 + len(tab1) + 1:04x}\n'
-                   f'WORDS = ${s["words"]:04x}\n' + LOOKUP)
-            return asm(src, s['start'])[0]
-        code = code_at(s['start'] + len(code_at(0x100)))
+                   f'WORDS = ${s["words"]:04x}\nEXT = ${ext:04x}\n' + LOOKUP)
+            return asm(src, s['start'])
+        code, labs = code_at(s['start'] + len(code_at(0x100)[0]))
         blob = code + tabs
         room = s['table'] + TABLE_LEN - s['start']
         assert len(blob) <= room, (mod, len(blob), room)
         t2[base + _off(s['start']):base + _off(s['start']) + room] = blob + bytes(room - len(blob))
         nw = b''.join(bytes([w & 0xFF, w >> 8]) for w in wl)
         t2[base + wo:base + wo + len(nw)] = nw
-        rep.append(f'{mod} {len(tab1)}+{len(two)} codes, {len(blob)}/{room} bytes')
+        # direct codes: routine + word list in the zero tail of the (already rewritten) name list
+        xsrc = f'LIMIT = ${len(direct) + 1:02x}\nADV = ${labs["adv"]:04x}\nONE2 = ${labs["one2"]:04x}\n' + EXT_SRC
+        xcode = asm(xsrc, ext)[0] + b''.join(bytes([t & 0xFF, t >> 8]) for t in direct)
+        assert len(xcode) <= EXT_ROOM, (mod, len(xcode))
+        xo = base + _off(ext)
+        assert not any(t2[xo:xo + EXT_ROOM]), (mod, 'name list tail not free')
+        t2[xo:xo + len(xcode)] = xcode
+        rep.append(f'{mod} {len(tab1)}+{len(two)}+{len(direct)} codes, {len(blob)}/{room}+{len(xcode)}/{EXT_ROOM} bytes')
     return 'menu 8px font: ' + ', '.join(rep)

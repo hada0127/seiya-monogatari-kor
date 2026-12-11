@@ -90,13 +90,16 @@ def entries(buf):
     return ptrs, first
 
 
-def inline_len(buf, p, mod):
+def inline_len(buf, p, mod, in_text=False):
     op = buf[p + 1]
     if op in INLINE:
         return 2 + INLINE[op]
     if mod == 'B' and op == 0x69:
         return 2 + until(buf, p + 2, 0)
-    if mod == 'B' and op == 0x6a:
+    # %6a: in B always the no-argument end marker after an inserted name/word. In A the same marker
+    # inside a message (right after text, e.g. {%000700}{%6a}と); between commands it is the 1-arg
+    # script command ($9A55, reads the argument and loads data).
+    if op == 0x6a and (mod == 'B' or in_text):
         return 2
     return None
 
@@ -115,7 +118,7 @@ def tokenize(buf, start, mod='A', ptrs=()):
             op = buf[p + 1]
             if op in (0xff, 0xfe):
                 out.append(('end', p, 2)); p += 2; continue
-            L = inline_len(buf, p, mod)
+            L = inline_len(buf, p, mod, bool(out) and out[-1][0] == 'text')
             if L:
                 out.append(('text', p, L)); p += L; continue
             L = cmd_len(buf, p, mod, last56)
