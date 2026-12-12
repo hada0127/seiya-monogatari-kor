@@ -1,5 +1,5 @@
 {
- "note": "Chapter-end narration pages shown by module 375: pre-rendered 256x128 sprite bitmaps, 8 sectors (32px columns) each. {N} = hero-name block (8 cells of fullwidth 0, replaced at run time by name sprites; text after it is shifted left by the module). Max 15 visible cells per row.",
+ "note": "Chapter-end narration pages shown by module 375: pre-rendered 256x128 sprite bitmaps, 8 sectors (32px columns) each. {N} = hero-name block (8 cells of fullwidth 0). The text after {N} is not drawn on the page: tools/narrname.py composes name + that text (은(는) picked by the name's last batchim) at run time over the block and the cells after it. Max 15 visible cells per row.",
  "pages": [
   {"sec": 12735, "ja": ["聖なるホリクスの導きが、", "指し示すものとは。", "{N}の活躍により", "ヤレムの町の事件は解決した。", "しかし、それは大いなる戦いの", "始まりにすぎなかった。", "闇の宗教団オルトナッシュが、", "何を企むのか。"],
    "ko": ["성스러운 호릭스의 인도가", "가리키는 것은.", "{N}의 활약으로", "야렘 마을의 사건은 해결되었다.", "그러나 그것은 거대한 싸움의", "시작에 지나지 않았다.", "어둠의 종교단 오르트나슈는", "무엇을 꾸미고 있는가."]},

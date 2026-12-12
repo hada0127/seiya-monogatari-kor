@@ -10,7 +10,9 @@ BREAK = re.compile(r'(\{n\}|\{@\})')
 
 
 def vis_len(s):
-    return sum(1 for t in TOK.findall(s) if not t.startswith('{'))
+    """Glyph count; a particle spelling like 을(를) is one glyph (one code, form picked at run time)."""
+    from encode import tokens
+    return sum(1 for t in tokens(s, True) if isinstance(t, int) or not t.startswith('{'))
 
 
 def limit_for(ja):

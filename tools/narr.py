@@ -2,8 +2,8 @@
 
 A page is 8 consecutive sectors, each a 32x128 column strip of 16 sprite cells (cell c at x=(c%2)*16,
 y=(c//2)*16; cell = 4 planes x 16 words). Rows are 16px; colour 15 fill, colour 1 outline. The hero
-name is a block of 8 cells of fullwidth '0' that the module overlays with name sprites, shifting the
-rest of the row left; that block is kept pixel-for-pixel and Korean text keeps its cell position.
+name is a block of 8 cells of fullwidth '0' that the module overlays; that block is kept pixel-for-pixel.
+The text after the block is not drawn here: tools/narrname.py composes name + suffix at run time.
 """
 import json
 import os
@@ -102,7 +102,12 @@ def build(t2, orig):
             if ja is None:  # keep other data sharing the sectors; cells 0-1 only hold the previous
                 img[r * 16:r * 16 + 16, 32:] = band[:, 32:]  # page's off-screen overflow
                 continue
-            cols = [c for c in range(16) if band[:, c * 16:c * 16 + 16].any()]
+            # cells with colours other than the text's (page 12831 rows 0-1, cells 0-1) are picture
+            # pieces that a fixed sprite shows at the bottom right: keep them, text starts after them
+            art = [c for c in range(16) if np.isin(band[:, c * 16:c * 16 + 16], (0, EDGE, FILL), invert=True).any()]
+            a1 = max(art) + 1 if art else 0
+            img[r * 16:r * 16 + 16, :a1 * 16] = band[:, :a1 * 16]
+            cols = [c for c in range(a1, 16) if band[:, c * 16:c * 16 + 16].any()]
             c0 = cols[0]
             y = r * 16
             if '{N}' in ko:
@@ -113,7 +118,7 @@ def build(t2, orig):
                 img[y:y + 16, z0 * 16:(z0 + 8) * 16] = band[:, z0 * 16:(z0 + 8) * 16]
                 if pre:
                     draw(img, f, pre, z0 * 16 - width(f, pre) - 1, y)
-                end = draw(img, f, suf, (z0 + 8) * 16 + 1, y)
+                end = (z0 + 8) * 16   # the suffix is drawn with the name at run time (tools/narrname.py)
             else:
                 x0 = c0 * 16 + 1
                 end = draw(img, f, ko, x0, y)

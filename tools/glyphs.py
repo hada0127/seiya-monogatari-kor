@@ -22,7 +22,7 @@ _font = None
 
 def glyph16(ch):
     """bytes 0-10: rows 0-10 cols 0-7; bytes 11+j (j<5): cols 8-10 of row 2j in bits 7-5, of row 2j+1 in
-    bits 4-2; bit 1 of bytes 11/12/13: row 10 cols 8/9/10."""
+    bits 4-2; bit 1 of bytes 11/12/13: row 10 cols 8/9/10; bit 0 of byte 15: the syllable has a batchim."""
     global _font
     if _font is None:
         _font = bdf.load(os.path.join(ROOT, 'font/Galmuri11.bdf'))
@@ -37,6 +37,8 @@ def glyph16(ch):
     for c in range(3):
         if a[10, 8 + c]:
             out[11 + c] |= 2
+    if is_hangul(ch) and (ord(ch) - 0xAC00) % 28:
+        out[15] |= 1        # batchim flag (not a pixel): picks the particle form after this glyph
     return bytes(out)
 
 

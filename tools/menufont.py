@@ -19,15 +19,16 @@ SPACE = 0xA0
 SITES = {'B': dict(sec=34, start=0xA912, table=0xA976, words=0xDB52),
          'A': dict(sec=58, start=0xA342, table=0xA3A6, words=0xDAC9)}
 TABLE_LEN = 127          # original code table incl. its 0 terminator
-EXT_ROOM = 96            # direct codes $01–: routine + words at the end of the freed name list (strtab)
+EXT_ROOM = 117           # direct codes $80– (routine + words) and TAB2 at the end of the freed name list
+                         # (strtab; 119 zero bytes left there in A and B, the first ones stay as terminator)
 
-# codes $01..$01+n-1 (never $00/$0D/$24, the printer's own) -> words W3[code-1], no table search
+# codes $80..LIMIT-1 -> words W3[code-$80], no table search ($6FC3 passes every code but 00/0D/24 to the
+# lookup, and neither the kept table nor the name codes use $80-$A0)
 EXT_SRC = r'''
-ext:    cmp #$01
+ext:    cmp #DIRECT0
         bcc back
         cmp #LIMIT
         bcs back
-        dec a
         asl a
         tay
         lda W3,y
@@ -38,8 +39,11 @@ ext:    cmp #$01
 back:   jmp ONE2
 W3:
 '''
+DIRECT0 = 0x80
 WORD_BANK = 0x87
 
+# one-byte name syllables / extra name syllables / party 2-byte codes -> name font tile k (tools/tiny.py
+# order), BAT word = menu tile KTILE0 + k; other codes: the kept original table (words in bank $87)
 LOOKUP = r'''
 lookup: lda ($50)
         cmp #$e0
@@ -58,18 +62,50 @@ l2:     lda TAB2,x
         beq f2
 n2:     inx
         inx
+        inx
         bra l2
 m2:     plx
         jsr adv
         bra m1
-f2:     txa
-        adc #2*N1-1
-        tay
+f2:     lda TAB2+2,x
         plx
         jsr adv
-        bra fetch
+        bra wordk
 one:    jmp EXT
-one2:   cly
+one2:   cmp #$a1
+        bcc kp
+        cmp #$a1+NONE
+        bcs m1
+        sbc #$a0
+        sta $52
+        ldy #1
+        lda ($50),y
+        sec
+        sbc #$de
+        cmp #2
+        bcs plain
+        sta $53
+        lda $52
+        asl a
+        ora $53
+        cmp #NRANK
+        bcs mp
+        adc #NAME1
+        jsr adv
+        bra wordk
+mp:     jsr adv
+        bra m1
+plain:  lda $52
+        cmp #NAME1
+        bcs m1
+wordk:  clc
+        adc #lo(KTILE0)
+        sta $52
+        cla
+        adc #hi(KTILE0)
+        sta $53
+        bra adv
+kp:     cly
 l1:     lda TAB1,y
         beq m1
         cmp ($50)
@@ -83,7 +119,7 @@ m1:     lda #SPACE
 f1:     tya
         asl a
         tay
-fetch:  tma #$40
+        tma #$40
         pha
         lda $22e1
         tam #$40
@@ -110,11 +146,12 @@ def _bank(bank, addr):
 
 def build(t2, orig, onebyte, encs, names, direct=()):
     """encs: {'A': encoder, 'B': encoder} of the module string tables; names: Korean party names;
-    direct: menu tiles of codes $01, $02, ... (tools/menulabel.py; the $0D slot is never looked up)."""
+    direct: menu tiles of codes $80, $81, ... (tools/menulabel.py)."""
     import strtab
     direct = list(direct)
-    assert len(direct) < 0x24 and all(0 <= t < 0x800 for t in direct)
-    cmap, _, _ = tiny.layout(orig, onebyte, names)
+    assert DIRECT0 + len(direct) <= 0xA1 and all(0 < t < 0x800 for t in direct)
+    cmap, pool, _, name1, nrank = tiny.layout(orig, onebyte, names)
+    hn = len([c for c in onebyte if is_hangul(c)])
     rep = []
     for mod, s in SITES.items():
         base = s['sec'] * SEC
@@ -125,24 +162,29 @@ def build(t2, orig, onebyte, encs, names, direct=()):
         wo = _bank(WORD_BANK, s['words'])
         words = [m[wo + 2 * i] | m[wo + 2 * i + 1] << 8 for i in range(TABLE_LEN - 1)]
         assert words[codes.index(0xB1)] == MENU_OFS + 0x26, (mod, hex(words[codes.index(0xB1)]))  # ア
-        keep = [(c, w) for c, w in zip(codes[:-1], words) if not 0xA1 <= c <= 0xDF]
-        one = [(0xA1 + i, MENU_OFS + cmap[c]) for i, c in enumerate(onebyte) if is_hangul(c)]
-        tab1 = keep + one
-        assert len({c for c, _ in tab1}) == len(tab1), mod
-        assert not any(1 <= c <= len(direct) for c, _ in tab1), mod
+        tab1 = [(c, w) for c, w in zip(codes[:-1], words) if not 0xA1 <= c <= 0xDF]
+        assert not any(DIRECT0 <= c < 0xA1 for c, _ in tab1), mod
         enc = encs[mod]
         two = sorted({ch for n in names for ch in n if is_hangul(ch) and ch not in onebyte})
-        pairs = b''.join(enc.char(ch) for ch in two)
-        assert len(pairs) == 2 * len(two), mod
-        tabs = bytes(c for c, _ in tab1) + b'\0' + pairs + b'\0'
-        wl = [w for _, w in tab1] + [MENU_OFS + cmap[ch] for ch in two]
-        assert 2 * len(wl) <= 0xFF and len(wl) <= TABLE_LEN - 1, (mod, len(wl))
+        pairs = b''.join(enc.char(ch) + bytes([cmap[ch] - pool[0]]) for ch in two)
+        assert len(pairs) == 3 * len(two), mod
+        tabs = bytes(c for c, _ in tab1) + b'\0'
+        tab2 = pairs + b'\0'
+        wl = [w for _, w in tab1]
+        assert 2 * len(wl) <= 0xFF, (mod, len(wl))
 
+        # direct-code routine + its words + TAB2 in the zero tail of the (already rewritten) name list
         lend = next(x['end'] for x in strtab.MODTABS[mod]['sections'] if x['name'] == 'names')
         ext = lend - EXT_ROOM
 
+        def ext_at(adv, one2):
+            src = f'DIRECT0 = ${DIRECT0:02x}\nLIMIT = ${DIRECT0 + len(direct):02x}\nADV = ${adv:04x}\nONE2 = ${one2:04x}\n' + EXT_SRC
+            return asm(src, ext)[0] + b''.join(bytes([t & 0xFF, t >> 8]) for t in direct)
+        t2addr = ext + len(ext_at(0x7000, 0x7000))
+
         def code_at(t1):
-            src = (f'SPACE = ${SPACE:02x}\nN1 = {len(tab1)}\nTAB1 = ${t1:04x}\nTAB2 = ${t1 + len(tab1) + 1:04x}\n'
+            src = (f'SPACE = ${SPACE:02x}\nNONE = {hn}\nNAME1 = {name1}\nNRANK = {nrank}\n'
+                   f'KTILE0 = ${MENU_OFS + pool[0]:04x}\nTAB1 = ${t1:04x}\nTAB2 = ${t2addr:04x}\n'
                    f'WORDS = ${s["words"]:04x}\nEXT = ${ext:04x}\n' + LOOKUP)
             return asm(src, s['start'])
         code, labs = code_at(s['start'] + len(code_at(0x100)[0]))
@@ -152,12 +194,10 @@ def build(t2, orig, onebyte, encs, names, direct=()):
         t2[base + _off(s['start']):base + _off(s['start']) + room] = blob + bytes(room - len(blob))
         nw = b''.join(bytes([w & 0xFF, w >> 8]) for w in wl)
         t2[base + wo:base + wo + len(nw)] = nw
-        # direct codes: routine + word list in the zero tail of the (already rewritten) name list
-        xsrc = f'LIMIT = ${len(direct) + 1:02x}\nADV = ${labs["adv"]:04x}\nONE2 = ${labs["one2"]:04x}\n' + EXT_SRC
-        xcode = asm(xsrc, ext)[0] + b''.join(bytes([t & 0xFF, t >> 8]) for t in direct)
-        assert len(xcode) <= EXT_ROOM, (mod, len(xcode))
+        xcode = ext_at(labs['adv'], labs['one2']) + tab2
+        assert ext + len(xcode) - len(tab2) == t2addr and len(xcode) <= EXT_ROOM, (mod, len(xcode))
         xo = base + _off(ext)
-        assert not any(t2[xo:xo + EXT_ROOM]), (mod, 'name list tail not free')
+        assert not any(t2[xo - 1:xo + EXT_ROOM]), (mod, 'name list tail not free')   # keeps a terminator
         t2[xo:xo + len(xcode)] = xcode
         rep.append(f'{mod} {len(tab1)}+{len(two)}+{len(direct)} codes, {len(blob)}/{room}+{len(xcode)}/{EXT_ROOM} bytes')
     return 'menu 8px font: ' + ', '.join(rep)

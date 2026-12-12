@@ -174,6 +174,20 @@ def all_chars(t2):
     return hchars(msgs_ko.values()) | hchars(en_ko.values()) | hchars(k for _, _, k in module_ko(t2))
 
 
+def r0_key(t2):
+    """Sort key for the shared field R0 slots: battle syllables that every battle piece needs (module
+    lists, enemy names) first, then by the number of piece variants that use them."""
+    msgs_ko, en_ko, _ = load_ko()
+    allc = all_chars(t2)
+    modglobal = hchars(k for _, _, k in module_ko(t2)) | hchars(en_ko.values())
+    count = {}
+    for h, secs in variants(t2).items():
+        pr = parse(t2[secs[0] * 2048:secs[0] * 2048 + PIECE])
+        for c in hchars(msgs_ko[s] for s, _ in pr['msgs'].values()):
+            count[c] = count.get(c, 0) + 1
+    return lambda c: (c not in allc, c not in modglobal, -count.get(c, 0))
+
+
 def variants(t2):
     g = {}
     for s in pieces(t2):
@@ -193,16 +207,17 @@ def gregions(nr1):
     return out
 
 
-def render_code(nr1):
+def render_code(nr1, ntabs):
     from hasm import asm
     import hangul
-    return asm(hangul.battle_render_src(GLYPH9E, gregions(nr1), LBANKOFF, LPTR), 0x4000 + CODE[1])
+    return asm(hangul.battle_render_src(GLYPH9E, gregions(nr1), LBANKOFF, LPTR, ntabs), 0x4000 + CODE[1])
 
 
-def layout():
-    code, lab = render_code(1)
+def layout(ntabs):
+    code, lab = render_code(1, ntabs)
     nr1 = (0x4000 + CODE[2] - lab['r1data']) // 16
-    code, lab = render_code(nr1)
+    assert nr1 >= 0, ('battle render code too big', hex(lab['r1data']))
+    code, lab = render_code(nr1, ntabs)
     regs = gregions(nr1)
     return code, lab, regs, sum(n for n, _, _ in regs)
 
@@ -265,24 +280,27 @@ def build(t2, onebyte, field_r0):
         pr = parse(t2[secs[0] * 2048:secs[0] * 2048 + PIECE])
         vchars[h] = hchars(msgs_ko[s] for s, _ in pr['msgs'].values())
     modglobal = hchars(k for _, _, k in mk) | hchars(en_ko.values())
-    code, lab, regs, gcap = layout()
+    import namegrid
+    n_, p_ = namegrid.tables(onebyte, list(field_r0))
+    code, lab, regs, gcap = layout((n_, bytes(len(p_))))
     big = sorted(var, key=lambda h: -len(var[h]))
     fixed = [c for c in field_r0[61:]]
     assert len(field_r0) == R0[2] and all(fixed), 'field R0 must be 256 Hangul slots'
     slots, g2, local = glyphs.plan_module(onebyte, fixed, modglobal, vchars, gcap, prefer=big[:2])
     assert slots[:R0[2]] == list(field_r0)
+    code, lab, _, _ = layout(namegrid.tables(onebyte, slots))
     rep = [f'battle: global {len(slots)}/{gcap}, g2 {len(g2)}, local ' +
            ', '.join(f'{var[h][0]}x{len(var[h])}:{len(local[h])}' for h in var)]
     # pieces
     for h, secs in var.items():
-        enc = Encoder(glyphs.codes_for(slots, g2 + local[h]), onebyte)
+        enc = Encoder(glyphs.codes_for(slots, g2 + local[h]), onebyte, particles=True)
         for s in secs:
             newp, left = rewrite_piece(t2[s * 2048:s * 2048 + PIECE], enc, g2 + local[h], msgs_ko, en_ko)
             t2[s * 2048:s * 2048 + PIECE] = newp
         rep.append(f'  piece {secs[0]}: free left {left}')
     # module list
     base = MOD_SEC * 2048
-    enc = Encoder(glyphs.codes_for(slots, g2), onebyte)
+    enc = Encoder(glyphs.codes_for(slots, g2), onebyte, particles=True)
     out = bytearray()
     newaddr = {}
     for a, _, k in mk:
@@ -332,7 +350,8 @@ def build(t2, onebyte, field_r0):
     assert len(tr) <= POST - TRAMP
     t2[base + TRAMP - 0x6000:base + POST - 0x6000] = tr + b'\xea' * (POST - TRAMP - len(tr))
     from encode import onebyte_entry
-    kt = b''.join(onebyte_entry(i, c) for i, c in enumerate(onebyte))
+    from build import kana_tables
+    kt = kana_tables(onebyte)
     for tab in KANA_TABLES:
         t2[base + tab - 0x6000:base + tab - 0x6000 + len(kt)] = kt
     return '\n'.join(rep)

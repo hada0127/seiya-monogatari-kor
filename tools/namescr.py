@@ -1,4 +1,4 @@
-"""Name-entry screen (title → START): kana grid → Korean one-byte syllables.
+"""Name-entry screen (title → START): kana grid → the 78 Korean name syllables of tools/namegrid.py.
 
 - Grid input table: module A $BD2B, 13 entries per row (cols 1–5, 7–11 are cells), rows 0–5 kana.
   Picked byte is stored into the hero name ($2DEF) and drawn by module A's text renderer,
@@ -13,7 +13,6 @@ import struct
 import numpy as np
 
 import bdf
-import narr
 from lzss import decompress
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -96,33 +95,127 @@ def _width(font, s, gap=1):
     return sum(SPACE if ch == ' ' else _glyph(font, ch).shape[1] + gap for ch in s) - gap
 
 
-def hangul_codes(onebyte):
-    hs = [(c, 0xA1 + i) for i, c in enumerate(onebyte) if '가' <= c <= '힣']
-    return sorted(hs)
+EXT_CELL = 0x60        # grid value $60 + r = extra syllable of rank r (tools/namegrid.py), stored as 2 bytes
+ENTRY = 0xBC79         # lda $bd2b,x of the grid-press handler -> jsr ext_entry
+EXT_CODE = (0x85, 0xCF20, 0xA0)   # (bank, addr, bytes): taken from the start of module A's R0 glyph region
+
+
+def grid_cells(onebyte):
+    """[(syllable, grid value)] of the 78 grid syllables in display order."""
+    import namegrid
+    codes, ext = namegrid.plan(onebyte)
+    rank = {c: 2 * i + v - 1 for i, v, c in ext}
+    return [(c, codes[c][0] if len(codes[c]) == 1 else EXT_CELL + rank[c]) for c in namegrid.GRID]
 
 
 def cells():
-    """(table index, x, y) of the 60 kana cells in reading order."""
-    out = []
-    for r in range(6):
-        for k in range(10):
-            col = 1 + k if k < 5 else 2 + k
-            x = 40 + 16 * k if k < 5 else 136 + 16 * (k - 5)
-            out.append((r * 13 + col, x, 64 + 16 * r))
-    return out
+    """(table index, x, y) of the 78 syllable cells (rows 0-5, all 13 columns) in reading order."""
+    return [(r * 13 + col, 24 + 16 * col, 64 + 16 * r) for r in range(6) for col in range(13)]
+
+
+# Grid press on an extra-syllable cell: draw base+DE/DF like a dakuten kana, store both bytes, advance
+# one cell (the original handler stores one byte; its backspace already removes a trailing DE/DF pair).
+EXT_ENTRY = r'''
+ext_entry:
+        lda $bd2b,x
+        cmp #EXT_CELL
+        bcc ee_r
+        cmp #$a1
+        bcc ee_x
+ee_r:   rts
+ee_x:   sbc #EXT_CELL-1
+        tay
+        pla
+        pla
+        lda $c064
+        cmp #8
+        bne ee1
+ee_err: jmp $bd23
+ee1:    tya
+        lsr a
+        clc
+        adc #$a1
+        sta $10
+        sta $12
+        tya
+        and #1
+        clc
+        adc #$de
+        sta $11
+        lda #$0f
+        sta $66
+        lda #$10
+        sta $40
+        lda #$20
+        sta $41
+        lda #1
+        sta $42
+        jsr $c1c6
+        bcs ee_err
+        lda #0
+        jsr $4006
+        inc $c064
+        lda $c064
+        cmp #8
+        beq ee3
+        clc
+        lda $c079
+        adc #$10
+        sta $c079
+        cla
+        adc $c07a
+        sta $c07a
+ee3:    ldx $c063
+        lda $12
+        sta $2def,x
+        lda $11
+        sta $2df0,x
+        inx
+        inx
+        stx $c063
+        jmp $b93a
+'''
+
+
+def patch_entry(t2, orig):
+    from hasm import asm
+    bank, addr, room = EXT_CODE
+    at = A_SEC * SEC + (bank - 0x82) * 0x2000 + addr - 0xC000
+    assert not any(t2[at:at + room])
+    code, _ = asm(f'EXT_CELL = ${EXT_CELL:02x}\n' + EXT_ENTRY, addr)
+    assert len(code) <= room, len(code)
+    t2[at:at + len(code)] = code
+    e = A_SEC * SEC + ENTRY - 0x6000
+    assert t2[e:e + 3] == orig[e:e + 3] == bytes([0xBD, GRID & 0xFF, GRID >> 8])
+    t2[e:e + 3] = bytes([0x20, addr & 0xFF, addr >> 8])
+    # cursor: the kana rows skipped columns 0/6/12 (blank there) -> move like the letter rows
+    for at, old, new in CURSOR_PATCHES:
+        o = A_SEC * SEC + at - 0x6000
+        assert t2[o:o + 3] == orig[o:o + 3] == old, hex(at)
+        t2[o:o + 3] = new
+    return len(code)
+
+
+CURSOR_PATCHES = [
+    (0xBEE6, bytes.fromhex('ad61c0'), bytes.fromhex('4c31bf')),   # left in a kana row: letter-row logic
+    (0xBF87, bytes.fromhex('ad61c0'), bytes.fromhex('4ccfbf')),   # right in a kana row: letter-row logic
+    (0xBE0F, bytes.fromhex('ad61c0'), bytes.fromhex('4cd5bd')),   # up from letter row 6, col 0/6/12: to row 5
+    (0xBEB1, bytes.fromhex('a9068d'), bytes.fromhex('4c83be')),   # down from row 7, col 0/6/12: wrap to row 0
+]
 
 
 def build(t2, onebyte, orig):
     f11 = bdf.load(os.path.join(ROOT, 'font/Galmuri11.bdf'))
     f14 = bdf.load(os.path.join(ROOT, 'font/Galmuri14.bdf'))
-    hs = hangul_codes(onebyte)
+    hs = grid_cells(onebyte)
     cs = cells()
-    assert len(hs) <= len(cs)
+    assert len(hs) == len(cs)
     # input table (must still be the original bytes: module A packing must not have moved it)
     g0 = A_SEC * SEC + GRID - 0x6000
     assert t2[g0:g0 + 78] == orig[g0:g0 + 78]
     for i, (idx, _, _) in enumerate(cs):
-        t2[g0 + idx] = hs[i][1] if i < len(hs) else 0x20
+        t2[g0 + idx] = hs[i][1]
+    ncode = patch_entry(t2, orig)
 
     assert t2[BAT:BAT + ROWS * 64] == orig[BAT:BAT + ROWS * 64]
     assert t2[TSEC * SEC:(TSEC + 8) * SEC] == orig[TSEC * SEC:(TSEC + 8) * SEC]
@@ -177,44 +270,4 @@ def build(t2, onebyte, orig):
                 nb += 1
             t2[TSEC * SEC + (t - TBASE) * 32:TSEC * SEC + (t - TBASE) * 32 + 32] = _untile(a)
             nt += 1
-    return f'name screen: {len(hs)} cells, tiles {nt} (new {nb}, free left {len(free)})', img
-
-
-# ---- module 375: shows the hero name with 16x16 sprites (code table $633B → sprite $8000 + idx*128)
-M375 = 375
-NTAB, NTAB_N, SPR = 0x633B, 82, 0x8000
-
-
-def _sprite(bm, y0=2):
-    h, w = bm.shape
-    a = np.zeros((16, 16), np.uint8)
-    x0 = (16 - w) // 2
-    g = np.zeros((16, 16), bool)
-    g[y0:y0 + h, x0:x0 + w] = bm
-    o = np.zeros_like(g)
-    for dy in (-1, 0, 1):
-        for dx in (-1, 0, 1):
-            o |= np.roll(np.roll(g, dy, 0), dx, 1)
-    a[o] = SHADOW
-    a[g] = FILL
-    out = bytearray(128)
-    for p in range(4):
-        for y in range(16):
-            wd = sum(((int(a[y, x]) >> p) & 1) << (15 - x) for x in range(16))
-            out[p * 32 + 2 * y] = wd & 0xFF
-            out[p * 32 + 2 * y + 1] = wd >> 8
-    return bytes(out)
-
-
-def build375(t2, onebyte, orig):
-    f11 = bdf.load(os.path.join(ROOT, 'font/Galmuri11.bdf'))
-    hs = hangul_codes(onebyte)
-    base = M375 * SEC
-    tab = base + NTAB - 0x6000
-    assert t2[tab:tab + NTAB_N] == orig[tab:tab + NTAB_N]
-    assert len(hs) <= 55
-    for i, (ch, code) in enumerate(hs):
-        t2[tab + i] = code
-        sp = base + SPR - 0x6000 + i * 128
-        t2[sp:sp + 128] = _sprite(narr.glyph(f11, ch), y0=3)  # same style as the narration pages
-    return f'module 375: {len(hs)} name sprites'
+    return f'name screen: {len(hs)} cells, entry code {ncode} bytes, tiles {nt} (new {nb}, free left {len(free)})', img

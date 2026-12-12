@@ -56,11 +56,14 @@ def onebyte_entry(i, ch):
 class Encoder:
     """codes: {hangul char: glyph slot} for one display context (1-byte syllables excluded)."""
 
-    def __init__(self, codes, onebyte=None):
+    def __init__(self, codes, onebyte=None, particles=False):
+        """particles: the display context's renderer knows code F1 p (tools/hangul.py): spellings like
+        을(를) become one particle code whose form follows the batchim of the glyph drawn before it."""
         ob = onebyte if onebyte is not None else load_onebyte()
         assert len(ob) <= 61, len(ob)
         self.one = {c: 0xA1 + i for i, c in enumerate(ob)}
         self.codes = codes
+        self.particles = particles
 
     def char(self, ch):
         if ch == ' ':
@@ -78,7 +81,10 @@ class Encoder:
     def text(self, s, marks=None):
         """Encode; '{|}' records the current byte offset into marks (list) and emits nothing."""
         out = bytearray()
-        for t in TOKEN.findall(s):
+        for t in tokens(s, self.particles):
+            if isinstance(t, int):
+                out += bytes([0xF1, t])
+                continue
             if t == '{|}':
                 if marks is None:
                     raise ValueError('unexpected {|}')
@@ -98,6 +104,26 @@ class Encoder:
             else:
                 out += self.char(t)
         return bytes(out)
+
+
+def _particle_re():
+    import namegrid
+    toks = namegrid.particle_tokens()
+    return re.compile('|'.join(re.escape(t) for t, _ in toks)), dict(toks)
+
+
+def tokens(s, particles=False):
+    """TOKEN split; with particles, particle spellings (을(를), (이)가 ...) become their number p."""
+    if not particles:
+        return TOKEN.findall(s)
+    pre, num = _particle_re()
+    out = []
+    pos = 0
+    for m in pre.finditer(s):
+        out += TOKEN.findall(s[pos:m.start()])
+        out.append(num[m.group(0)])
+        pos = m.end()
+    return out + TOKEN.findall(s[pos:])
 
 
 def make_onebyte(texts, n=61):

@@ -15,6 +15,7 @@ import hangul
 import strtab
 import battle
 import namescr
+import narrname
 import saveui
 import menufont
 import menulabel
@@ -25,7 +26,8 @@ import loose
 import narr
 import minimods
 import ending
-from encode import Encoder, load_onebyte, onebyte_entry
+from encode import Encoder, is_hangul, load_onebyte, onebyte_entry
+import namegrid
 from hasm import asm
 from repack import pack_chars, pack_context, repack
 
@@ -57,7 +59,7 @@ MODULES = {
     # name-entry screen has its own 16x16 printer in bank 85 (kana tables $C499/$C513, BIOS call at
     # $C286-$C2A3), hooked in place (hangul.SITE_TRAMPOLINE; A's renderer sets up the BIOS args itself).
     'A': dict(sec=58, tramp=0x7328, post=0x734B, err=0x7494, glyph9e=0x74E7, tables=(0x75A6, 0x7620, 0xC499, 0xC513),
-              gregions=[((0x2000 - 0x0F20) // 16, 0x85, 0xCF20), 'r1'], exc=[], hooks=[0xC286]),
+              gregions=[((0x2000 - 0x0FC0) // 16, 0x85, 0xCFC0), 'r1'], exc=[], hooks=[0xC286]),  # $CF20-: namescr.EXT_CODE
 }
 
 
@@ -90,17 +92,25 @@ def gregions(m, nr1):
     return [(nr1, 0, 'r1data') if g == 'r1' else g for g in m['gregions']]
 
 
-def render_code(m, nr1=0):
-    src = hangul.printer_render_src if m.get('hooks') else hangul.render_src
-    return asm(src(gregions(m, nr1), m['glyph9e'], exc_entries(m)) if m.get('hooks')
-               else src(m['glyph9e'], gregions(m, nr1), exc_entries(m)), CODE_ORG)
+def render_code(m, nr1=0, ntabs=None):
+    if m.get('hooks'):
+        src = hangul.printer_render_src(gregions(m, nr1), m['glyph9e'], exc_entries(m), ntabs=ntabs)
+    else:
+        src = hangul.render_src(m['glyph9e'], gregions(m, nr1), exc_entries(m), ntabs)
+    return asm(src, CODE_ORG)
 
 
-def layout(m):
+def dummy_ntabs(onebyte):
+    """Name tables of the right size (for sizing the code before the glyph slots are planned)."""
+    n, ptab = namegrid.tables(onebyte, list(onebyte) + namegrid.shared_chars(onebyte))
+    return n, bytes(len(ptab))
+
+
+def layout(m, ntabs):
     """-> (code, labels, global regions with R1 resolved, gcap)."""
-    code, labels = render_code(m, 1)
+    code, labels = render_code(m, 1, ntabs)
     nr1 = min(255, (0x6000 - labels['r1data']) // glyphs.GSIZE)
-    code, labels = render_code(m, nr1)
+    code, labels = render_code(m, nr1, ntabs)
     regs = gregions(m, nr1)
     gcap = sum(n for n, _, _ in regs)
     assert gcap <= glyphs.LBASE, gcap
@@ -115,7 +125,9 @@ def name_chars():
 
 
 def kana_tables(onebyte):
-    t = b''.join(onebyte_entry(i, c) for i, c in enumerate(onebyte))
+    """Kana-table entries of the one-byte codes: alias F0 (4i+1) for syllables (F0 4i+2/4i+3 = the code
+    followed by DE/DF, the extra name syllables of tools/namegrid.py), SJIS for punctuation."""
+    t = b''.join(bytes([0xF0, 4 * i + 1]) if is_hangul(c) else onebyte_entry(i, c) for i, c in enumerate(onebyte))
     assert len(t) <= 61 * 2
     return t
 
@@ -129,7 +141,9 @@ def build_image(t2):
     pc = pack_chars(t2)
     # A (prologue) shows its own packs plus the speaker names of the resident pack 1311; B (field) shows
     # everything else, including all of 1311 and the module string tables.
-    names1311 = name_chars()
+    names1311 = namegrid.shared_chars(onebyte)
+    names1311 += [c for c in name_chars() if c not in names1311]
+    dn = dummy_ntabs(onebyte)
     a_chars = set().union(*(c for sec, c in pc.items() if pack_context(sec) == 'A' and sec != SHARED_PACK)) | saveui.chars() | strtab.chars('A')
     b_scene = {}
     for sec, c in pc.items():
@@ -144,7 +158,7 @@ def build_image(t2):
     small = [sc - 1 for sc, _, _, nb in MODULES['B']['exc'] if nb // glyphs.GSIZE < 300]
     plans = {}
     for name, m in MODULES.items():
-        code, labels, regs, gcap = layout(m)
+        code, labels, regs, gcap = layout(m, dn)
         if name == 'A':
             plan = glyphs.plan_module(onebyte, names1311, set(), {'A': a_chars}, gcap)
         else:
@@ -157,13 +171,12 @@ def build_image(t2):
     assert plans['A'][0][:n] == plans['B'][0][:n]
     # battle shares B's R0 (slots < 256, resident at 80:1000): put battle syllables first among B's other
     # global slots (B's capacity is unchanged, only the order within its global set)
-    bch = battle.all_chars(t2)
     sl = plans['B'][0]
-    sl[n:] = sorted(sl[n:], key=lambda c: c not in bch)
+    sl[n:] = sorted(sl[n:], key=battle.r0_key(t2))
 
     def enc(name, k=None):
         slots, g2, local, _ = plans[name]
-        return Encoder(glyphs.codes_for(slots, g2 + local.get(k, [])), onebyte)
+        return Encoder(glyphs.codes_for(slots, g2 + local.get(k, [])), onebyte, particles=True)
 
     def enc_for_sec(sec):
         k = pack_context(sec)
@@ -182,7 +195,7 @@ def build_image(t2):
     for name, m in MODULES.items():
         slots, g2, local, regs = plans[name]
         base = m['sec'] * SEC
-        code, labels, _, _ = layout(m)
+        code, labels, _, _ = layout(m, namegrid.tables(onebyte, slots))
         put(t2, base + mod_off(bank=0x86, off=CODE_ORG - 0x4000), code, expect_zero=True)
         pos = 0
         for n, bank, ad in regs:
@@ -231,7 +244,7 @@ def build_image(t2):
     print(battle.build(t2, onebyte, plans['B'][0][:256]))
     orig = open(os.path.join(ROOT, 'temp/track02.bin'), 'rb').read()
     print(namescr.build(t2, onebyte, orig)[0])
-    print(namescr.build375(t2, onebyte, orig))
+    print(narrname.build(t2, onebyte, orig))
     print(narr.build(t2, orig))
     print(money.build(t2, orig))
     party = battle.party_names(orig)
