@@ -14,15 +14,16 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 
 def parse(buf):
     ptrs, first = entries(buf)
-    for mod in 'AB':
-        try:
-            toks = tokenize(buf, first, mod, ptrs)
-        except Exception:
-            continue
-        bounds = {t[1] for t in toks} | {len(buf)}
-        if all((p - 0xD000) in bounds for p in ptrs if p):
-            return mod, ptrs, first, toks
-    raise ValueError('unparsable')
+    # Scripts always follow the field module's syntax; the prologue module's (%69 without a string) also fits most
+    # blobs, but ends the script at the zero after a price.
+    try:
+        toks = tokenize(buf, first, 'B', ptrs)
+    except (KeyError, IndexError) as e:
+        raise ValueError('unparsable') from e
+    bounds = {t[1] for t in toks} | {len(buf)}
+    if not all((p - 0xD000) in bounds for p in ptrs if p):
+        raise ValueError('unparsable')
+    return 'B', ptrs, first, toks
 
 
 def messages(buf, toks):

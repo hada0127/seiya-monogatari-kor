@@ -67,7 +67,7 @@ PC엔진 슈퍼 CD-ROM² RPG 『성야물어(聖夜物語) ANEARTH FANTASY STORI
 - **명령줄**:
 
   ```sh
-  xdelta3 -d -s "원본.iso" seiya_kor_2026-12-14.xdelta seiya_kor.iso
+  xdelta3 -d -s "원본.iso" seiya_kor_2026-12-25.xdelta seiya_kor.iso
   ```
 
 결과 파일 이름을 **`seiya_kor.iso`** 로 맞추고, 받은 `seiya_kor.cue` 를 같은 폴더에 둡니다.
@@ -85,6 +85,16 @@ PC엔진 슈퍼 CD-ROM² RPG 『성야물어(聖夜物語) ANEARTH FANTASY STORI
 
 패치 결과 `seiya_kor.iso` 의 MD5 가 `5213c161496af0b68f25c6dc3f8bc73c` 이면 정상입니다.
 다르면 원본 이미지가 다른 판(덤프)일 가능성이 큽니다.
+
+## 2026-12-25 판에서 고친 것
+
+- 초반 교회에 다녀온 뒤 여관 지하실에서 "성스러운 빛" 대화가 끝나면 화면 아래 보라색 선이 생기고 멈추던 문제
+  (같은 원인으로 이벤트 뒤 장면이 바뀔 때 멈출 수 있던 다른 곳들도 함께)
+- 상점 목록에서 이름·가격 줄이 어긋나던 문제
+- 대사가 창을 넘쳐 화자 이름이 사라지거나, 빈 줄이 끼거나, 낱말이 줄 끝에서 잘리고 띄어쓰기가 빠지던 문제(대사 전체 재배치)
+- 배경음악이 바뀐 뒤 일부 글자가 깨지던 문제
+
+예전 판으로 만든 **상태 저장(스테이트)** 은 쓰지 말고, 게임을 새로 켜서 게임 안 세이브로 이어 하세요.
 
 ## 자주 묻는 것
 
@@ -106,7 +116,7 @@ PC엔진 슈퍼 CD-ROM² RPG 『성야물어(聖夜物語) ANEARTH FANTASY STORI
 ```sh
 python3 -m venv .venv && .venv/bin/pip install numpy pillow
 mkdir -p original && cp <원본.iso> original/seiya.iso && cp <원본.cue> original/seiya.cue   # cue 안 FILE 이름은 "seiya.iso" 로
-sh tools/mkpatch.sh   # 빌드(output/seiya_kor.iso·.cue) + patch/seiya_kor.xdelta(+cue, md5). macOS 기준(cp -c)
+sh tools/mkpatch.sh   # 빌드(output/seiya_kor.iso·.cue) + patch/seiya_kor.xdelta(+cue, md5)
 # 이미지만 만들 때: .venv/bin/python tools/build.py
 ```
 

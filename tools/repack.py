@@ -4,6 +4,7 @@ repack(img) -> report; img is a bytearray of track02 (2048-byte sectors), modifi
 Each blob: messages (same spans as extract.py) are replaced by the encoded Korean text, the entry
 pointer table is relocated, the blob is LZSS-compressed and the pack is rebuilt in place.
 A pack may not grow past its original byte size.
+Line breaks come from tools/fit.py; shop rows are padded with spaces to the width of the original row.
 """
 import glob
 import hashlib
@@ -17,7 +18,6 @@ from extract import parse, messages, translatable
 from lzss import compress, decompress
 from scan_scripts import scan
 from script import BASE
-import wrap
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 BLOB_MAX = 0x1000
@@ -51,30 +51,45 @@ def insert_mark(ko, buf, toks, a, p):
     raise ValueError(f'no matching {last} #{nth} in ko')
 
 
-def continues(buf, toks, end, nxt):
-    """True when the next message prints on the same line: only wait commands (%14) lie between."""
-    gap = [t for t in toks if end <= t[1] < nxt]
-    return bool(gap) and all(t[0] == 'cmd' and buf[t[1]] == 0x25 and buf[t[1] + 1] == 0x14 for t in gap)
+ROW = 8     # glyphs from the item name to the price in a shop row
 
 
-def rebuild_blob(buf, kd, jd, enc):
+def row_pads(buf, toks, ms, item_len):
+    """[(start, end, spaces)] of the blanks between an item name and the price or icon after it. Shop rows
+    have no line breaks: the original pads every name to 8 glyphs, so that the row is exactly one line."""
+    out = []
+    for k, (kind, p, L) in enumerate(toks):
+        if kind != 'text' or buf[p:p + 2] != b'\x25\x01' or any(a <= p < b for a, b, _ in ms):
+            continue
+        j = k + 1
+        while j < len(toks) and toks[j][0] == 'text' and bytes(buf[toks[j][1]:toks[j][1] + 2]) == b'\x81\x40':
+            j += 1
+        if j == len(toks) or toks[j][0] != 'text':
+            continue
+        q = toks[j][1]
+        if bytes(buf[q:q + 2]) == b'\x25\x69' or (bytes(buf[q:q + 2]) == b'\x25\x03' and buf[q + 3] != buf[p + 3]):
+            ja, ko = item_len(buf[p + 3])
+            shop = buf[q + 1] == 0x69 and buf[q + 2] != 0
+            # two rows of the original item shop have 13 and 6 glyphs: their prices are out of line
+            n = (ROW if shop else ja + j - k - 1) - ko
+            if n < 0:
+                raise ValueError(f'item {buf[p + 3]:02x}: a name of {ko} glyphs does not fit the row')
+            out.append((p + L, q, n))
+    return out
+
+
+def rebuild_blob(buf, texts, enc, item_len):
+    """texts: {message key: final text ({n}/{w} placed, {|} where a script entry points into it)}."""
     mod, ptrs, first, toks = parse(buf)
     ms = [m for m in messages(buf, toks) if translatable(m[2])]
+    edits = [(a, b, texts[f'{a:04x}'].replace('{w}', '')) for a, b, _ in ms]
+    edits += [(a, b, ' ' * n) for a, b, n in row_pads(buf, toks, ms, item_len)]
     out = bytearray()
     remap = []  # (old_start, old_end, new_start, new_len)
     pos = 0
     P = sorted(w - BASE for w in ptrs if w)
     inner = {}  # old pointer inside a message -> new offset
-    texts = []
-    for a, b, _ in ms:
-        k = f'{a:04x}'
-        ko = kd[k]
-        for p in [p for p in P if a < p < b]:
-            ko = insert_mark(ko, buf, toks, a, p)
-        texts.append(wrap.wrap(ko, jd[k]))
-    conts = [continues(buf, toks, ms[i][1], ms[i + 1][0]) for i in range(len(ms) - 1)] + [False]
-    texts = wrap.chain_breaks(texts, conts, [wrap.limit_for(jd[f'{a:04x}']) for a, _, _ in ms])
-    for (a, b, _), text in zip(ms, texts):
+    for a, b, text in sorted(edits):
         k = f'{a:04x}'
         splits = [p for p in P if a < p < b]
         out += buf[pos:a]
@@ -93,7 +108,7 @@ def rebuild_blob(buf, kd, jd, enc):
         for a, b, na, nl in remap:
             if p < a:
                 break
-            if p == a:
+            if p == a and b > a:
                 return na
             if p < b:
                 return inner[p]
@@ -130,10 +145,12 @@ def pack_chars(img):
     return out
 
 
-def repack(img, enc_for_sec, verbose=False):
+def repack(img, enc_for_sec, texts, item_len):
+    """texts: {md5: {key: final text}} (fit.fit_all)."""
     ko = load_ko()
     done = set()
     report = []
+    over = []
     for sec, bl in scan(bytes(img)):
         base = sec * 2048
         first = img[base] | img[base + 1] << 8
@@ -151,7 +168,7 @@ def repack(img, enc_for_sec, verbose=False):
             h = hashlib.md5(dec).hexdigest()
             if h in ko:
                 bid, kd, jd = ko[h]
-                nb, mod = rebuild_blob(dec, kd, jd, enc_for_sec(sec))
+                nb, mod = rebuild_blob(dec, texts[h], enc_for_sec(sec), item_len)
                 if len(nb) > BLOB_MAX:
                     raise ValueError(f'{bid}: blob {len(nb)} > {BLOB_MAX}')
                 c = compress(nb)
@@ -175,9 +192,12 @@ def repack(img, enc_for_sec, verbose=False):
             off += len(nb)
         pack = bytes(table + body)
         if len(pack) > old_end:
-            raise ValueError(f'pack @sector {sec}: {len(pack)} > {old_end}')
+            over.append(f'pack @sector {sec}: {len(pack)} > {old_end}')
+            continue
         img[base:base + old_end] = pack + bytes(old_end - len(pack))
         report.append((sec, old_end, len(pack)))
+    if over:
+        raise ValueError(over)
     missing = set(ko) - done
     if missing:
         raise ValueError(f'translated blobs not found in any pack: {[ko[h][0] for h in missing]}')

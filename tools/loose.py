@@ -12,6 +12,7 @@ import os
 import re
 import struct
 
+import fit
 from extract import parse, messages, translatable
 from lzss import compress, decompress
 from repack import load_ko, pack_context, rebuild_blob
@@ -84,7 +85,7 @@ def chars(orig):
     return out
 
 
-def build(t2, orig, enc_for_sec):
+def build(t2, orig, enc_for_sec, names, item_len):
     tg = targets(orig)
     done = 0
     for i, cs, ds, dec in _streams(t2):
@@ -93,7 +94,7 @@ def build(t2, orig, enc_for_sec):
             continue
         sec, kd, jd, short = tg[h]
         for d in (kd, short):   # the shortest candidate lines when the preferred ones do not fit
-            nb, _ = rebuild_blob(dec, d, jd, enc_for_sec(sec))
+            nb, _ = rebuild_blob(dec, fit.fit_unplaced(d, jd, names), enc_for_sec(sec), item_len)
             c = compress(nb)
             if len(c) <= cs and len(nb) <= 0x1000:
                 break

@@ -3,7 +3,7 @@
 Glyph = 16 bytes (see glyph16). Galmuri11 Hangul fits rows 0-10 / columns 0-10.
 
 Slots (per display context): 0..60 = the 1-byte syllables (same index as the kana table), then other
-module-global syllables, all < LBASE. Slots >= LBASE are scene-local (bank 69 of the loaded package).
+module-global syllables, all < LBASE. Slots >= LBASE are scene-local (tools/scenemem.py).
 """
 import os
 import sys

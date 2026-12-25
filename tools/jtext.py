@@ -1,6 +1,7 @@
 """Decode original Japanese script text tokens to readable strings."""
 import os
-_d = open(os.path.join(os.path.dirname(__file__), '..', 'temp', 'track02.bin'), 'rb').read()
+from track import load as _load
+_d = _load()
 _A = _d[58 * 2048:70 * 2048]  # module A at $6000
 HIRA = [_A[0x75a6 - 0x6000 + 2 * i:0x75a6 - 0x6000 + 2 * i + 2] for i in range(0xde - 0xa1)]
 

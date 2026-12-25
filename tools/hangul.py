@@ -165,49 +165,48 @@ gnomap: lda gtab+2,x
         lda gtab+3,x
         sta v_bh
         bra mul
-; ---- scene-local slots: exc entries [scene, bank offset from $22da, addr lo, addr hi, count (0 = no limit)]
+; ---- scene-local slots: the scene's first region starts with [count (0 = the rest), bank offset from $22da,
+;      addr hi] of all its regions; the glyphs follow the 16-byte header of each region (tools/scenemem.py)
 local:  sec
         sbc #hi(LBASE)
         sta v_nh
-        clx
-lsrch:  lda exc,x
-        beq lfound
-        cmp $2e04
-        beq lfound
-        inx
-        inx
-        inx
-        inx
-        inx
-        bra lsrch
-lfound: lda exc+4,x
+        SCENE_REGION
+        stz $fc
+        clc
+        adc $22da
+        tam #$40
+        cly
+lfound: lda ($fc),y
         beq luse
-        lda v_nh
+        ldx v_nh
         bne lnext
+        sta v_tmp
         lda v_nl
-        cmp exc+4,x
+        cmp v_tmp
         bcc luse
 lnext:  lda v_nl
         sec
-        sbc exc+4,x
+        sbc ($fc),y
         sta v_nl
         lda v_nh
         sbc #0
         sta v_nh
-        inx
-        inx
-        inx
-        inx
-        inx
+        iny
+        iny
+        iny
         bra lfound
-luse:   lda exc+1,x
+luse:   iny
+        lda ($fc),y
+        tax
+        iny
+        lda ($fc),y
+        sta v_bh
+        lda #16
+        sta v_bl
+        txa
         clc
         adc $22da
         tam #$40
-        lda exc+2,x
-        sta v_bl
-        lda exc+3,x
-        sta v_bh
 ; ---- glyph address = base + n * 16
 mul:    lda v_nl
         sta v_pl
@@ -316,6 +315,15 @@ TRAMPOLINE = r'''
         jmp ERR
 '''
 
+# Module B entry: the original `cla / jsr $4054 / jsr $404e` (7 bytes at $6000) becomes FIELD_ENTRY. The entry
+# is reached both from the kernel loader (MPR6 = bank 85) and by the script commands %29/%50 (`jmp $6000`
+# with the script buffer bank in MPR6), so bank 85 must be mapped before calling the stub there.
+FIELD_ENTRY = r'''
+        lda #$85
+        tam #$40
+        jsr STUB
+'''
+
 FONTLOAD = r'''
         lda #lo(desc)
         sta $10
@@ -325,7 +333,8 @@ FONTLOAD = r'''
         sta $fa
         jsr $403c
         cla
-        jmp $4054
+        jsr $4054
+        jmp $404e
 desc:   .db SEC_HI, SEC_LO, NSEC
 '''
 
@@ -364,11 +373,24 @@ def _tabs_src(ntabs, at):
     return head + f'EXTN = {extn}\n', 'PTAB:\n' + _db(ptab) + 'BATM:\n' + _db(batm())
 
 
-def render_src(glyph9e, gregions, exc, ntabs=None, tabs_at=None):
+# -> A = bank offset, $fd = address high byte of the first glyph region of the scene
+SCENE_FIXED = '''lda #$c0
+        sta $fd
+        lda #1
+'''
+SCENE_TABLE = '''lda $2e04
+        asl a
+        tax
+        lda scn+1,x
+        sta $fd
+        lda scn,x
+'''
+
+
+def render_src(glyph9e, gregions, scenes, ntabs=None, tabs_at=None):
     """gregions: [(n_glyphs, bank or 0, cpu_addr)] module-global regions in slot order ('r1data' as cpu_addr
-    means right after this code); exc: [(scene_1based, bank_offset_from_$22da, cpu_addr, n_glyphs)] local
-    regions for scenes whose bank 69 is taken (a scene's regions consecutive, filled in order); the
-    terminator entry is the default: bank 69 at $C000, unlimited."""
+    means right after this code); scenes: [(bank offset from $22da, address high byte)] of the first local glyph
+    region of scene 0, 1, ... or None: bank offset 1 at $C000."""
     g = ''
     for n, bank, ad in gregions:
         while n > 0:
@@ -381,15 +403,13 @@ def render_src(glyph9e, gregions, exc, ntabs=None, tabs_at=None):
             if n:
                 ad += k * 16
     g += '        .db 0, $00, $00, $00\n'
-    tab = ''.join(f'        .db ${sc:02x}, ${bo:02x}, ${ad & 0xff:02x}, ${ad >> 8:02x}, ${n:02x}\n'
-                  for sc, bo, ad, n in exc)
-    tab += '        .db $00, $01, $00, $c0, $00\n'
+    tab = 'scn:\n' + _db(b''.join(bytes(x) for x in scenes)) if scenes else ''
     head, tabs = _tabs_src(ntabs, tabs_at)
-    render = RENDER
+    render = RENDER.replace('SCENE_REGION\n', SCENE_TABLE if scenes else SCENE_FIXED)
     if ntabs is None:   # no F1 codes and no BATM table here: skip the batchim bookkeeping for BIOS glyphs
         a = render.index('nh_flag:\n')
         render = render[:a] + 'nh_flag:\n' + render[render.index('not_h:  lda #1\n'):]
-    return f'GLYPH9E = ${glyph9e:04x}\n' + head + render + tabs + 'gtab:\n' + g + 'exc:\n' + tab + 'r1data:\n'
+    return f'GLYPH9E = ${glyph9e:04x}\n' + head + render + tabs + 'gtab:\n' + g + tab + 'r1data:\n'
 
 
 # ---- battle module (139) -------------------------------------------------------------------------
@@ -468,7 +488,7 @@ desc:   .db SEC_HI, SEC_LO, NSEC
 
 
 def battle_render_src(glyph9e, gregions, lbankoff, lptr, ntabs=None, tabs_at=None):
-    src = render_src(glyph9e, gregions, [], ntabs, tabs_at)
+    src = render_src(glyph9e, gregions, None, ntabs, tabs_at)
     # no room for the digit/letter batchim table in battle: a BIOS glyph counts as "no batchim"
     a = src.index('nh_flag:\n')
     b = src.index('not_h:  lda #1\n')
@@ -520,8 +540,8 @@ POST:
 '''
 
 
-def printer_render_src(gregions, glyph9e=0x22E2, exc=(), not_h=None, ntabs=None):
-    src = render_src(glyph9e, gregions, list(exc), ntabs)
+def printer_render_src(gregions, glyph9e=0x22E2, not_h=None, ntabs=None):
+    src = render_src(glyph9e, gregions, None, ntabs)
     old = 'not_h:  lda #1\n        rts\n'
     a = src.index(old)
     return src[:a] + (not_h or PRINTER_NOT_H) + src[a + len(old):]

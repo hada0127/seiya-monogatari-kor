@@ -4,12 +4,14 @@ Track 2 (data) user sectors are patched in memory, then written into both data t
 (track 32 is a mirror of track 2 and is extended to the full track-2 length).
 See docs/DESIGN.md for the memory layout.
 """
+import json
 import os
-import subprocess
+import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 import cdimg
+import track
 import glyphs
 import hangul
 import strtab
@@ -17,6 +19,7 @@ import battle
 import namescr
 import narrname
 import saveui
+import scenemem
 import menufont
 import menulabel
 import menuspace
@@ -26,10 +29,11 @@ import loose
 import narr
 import minimods
 import ending
+import fit
 from encode import Encoder, is_hangul, load_onebyte, onebyte_entry
 import namegrid
 from hasm import asm
-from repack import pack_chars, pack_context, repack
+from repack import load_ko, pack_chars, pack_context, repack
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 ORIG = os.path.join(ROOT, 'original/seiya.iso')
@@ -50,17 +54,17 @@ MODULES = {
     # then the free tails of banks 85 and 87 (zero in the image and at run time).
     'B': dict(sec=34, tramp=0x7591, post=0x75B4, err=0x76F9, glyph9e=0x774C, tables=(0x780B, 0x7885),
               fontload=(0x80, 0xD000, 0x1000), stub=0xDE80,
-              gregions=[(256, 0x80, 0xD000), 'r1', (22, 0x85, 0xDEA0), (16, 0x87, 0xDF00)],
-              # scenes 19/21 (1-based 20/22) keep data in bank 69: their local glyphs go into the free
-              # tail of the main script pack's bank (6D) after the original pack end
-              exc=[(20, 5, 0xC440, 0xE000 - 0xC440), (22, 5, 0xD330, 0xE000 - 0xD330)]),
-              # (scene 1-based, bank offset from $22da, cpu addr, bytes)
+              gregions=[(256, 0x80, 0xD000), 'r1', (22, 0x85, 0xDEA0), (16, 0x87, 0xDF00)]),
     # prologue: R0 = bank 85 tail inside the module image, R1 = bank 86 after our code
     # name-entry screen has its own 16x16 printer in bank 85 (kana tables $C499/$C513, BIOS call at
     # $C286-$C2A3), hooked in place (hangul.SITE_TRAMPOLINE; A's renderer sets up the BIOS args itself).
     'A': dict(sec=58, tramp=0x7328, post=0x734B, err=0x7494, glyph9e=0x74E7, tables=(0x75A6, 0x7620, 0xC499, 0xC513),
-              gregions=[((0x2000 - 0x0FC0) // 16, 0x85, 0xCFC0), 'r1'], exc=[], hooks=[0xC286]),  # $CF20-: namescr.EXT_CODE
+              gregions=[((0x2000 - 0x0FC0) // 16, 0x85, 0xCFC0), 'r1'], hooks=[0xC286]),  # $CF20-: namescr.EXT_CODE
 }
+
+
+# bank offset and address high byte of the first glyph region, by scene number (0 is not a scene)
+SCENES = [(r[0][0], 0xC0 + (r[0][1] >> 8)) for r in [scenemem.REGIONS[max(k, 1)] for k in range(NSCENES + 1)]]
 
 
 def mod_off(addr=None, bank=None, off=None):
@@ -75,28 +79,15 @@ def put(img, at, data, expect_zero=False):
     img[at:at + len(data)] = data
 
 
-def exc_entries(m):
-    """Split byte regions into renderer table entries of at most 255 glyphs."""
-    out = []
-    for sc, bo, ad, nb in m['exc']:
-        n = nb // glyphs.GSIZE
-        while n:
-            k = min(n, 255)
-            out.append((sc, bo, ad, k))
-            ad += k * glyphs.GSIZE
-            n -= k
-    return out
-
-
 def gregions(m, nr1):
     return [(nr1, 0, 'r1data') if g == 'r1' else g for g in m['gregions']]
 
 
 def render_code(m, nr1=0, ntabs=None):
     if m.get('hooks'):
-        src = hangul.printer_render_src(gregions(m, nr1), m['glyph9e'], exc_entries(m), ntabs=ntabs)
+        src = hangul.printer_render_src(gregions(m, nr1), m['glyph9e'], ntabs=ntabs)
     else:
-        src = hangul.render_src(m['glyph9e'], gregions(m, nr1), exc_entries(m), ntabs)
+        src = hangul.render_src(m['glyph9e'], gregions(m, nr1), SCENES, ntabs)
     return asm(src, CODE_ORG)
 
 
@@ -119,7 +110,6 @@ def layout(m, ntabs):
 
 def name_chars():
     """Syllables of the speaker-name messages of pack 1311 (the part of it module A displays)."""
-    import json
     d = json.load(open(os.path.join(ROOT, 'trans/ko/01311_00.json')))
     return sorted({c for m in d['msgs'] if '{%0407}' in m['ko'] for c in m['ko'] if 0xAC00 <= ord(c) <= 0xD7A3})
 
@@ -155,14 +145,13 @@ def build_image(t2):
     for k in range(NSCENES):  # every scene needs the module-global overflow glyphs
         b_scene.setdefault(k, set())
     b_global = set(pc[SHARED_PACK]) | strtab.chars('B') | saveui.chars() | cfgmenu.chars()
-    small = [sc - 1 for sc, _, _, nb in MODULES['B']['exc'] if nb // glyphs.GSIZE < 300]
     plans = {}
     for name, m in MODULES.items():
         code, labels, regs, gcap = layout(m, dn)
         if name == 'A':
             plan = glyphs.plan_module(onebyte, names1311, set(), {'A': a_chars}, gcap)
         else:
-            plan = glyphs.plan_module(onebyte, names1311, b_global, b_scene, gcap, prefer=small)
+            plan = glyphs.plan_module(onebyte, names1311, b_global, b_scene, gcap)
         slots, g2, local = plan
         plans[name] = (slots, g2, local, regs)
         print(f'{name}: global {len(slots)}/{gcap}, g2 {len(g2)}, max local+g2 '
@@ -185,8 +174,15 @@ def build_image(t2):
         return enc('A', 'A') if k == 'A' else enc('B', k)
 
     orig0 = bytes(t2)
-    report = repack(t2, enc_for_sec)
-    print(loose.build(t2, orig0, enc_for_sec))
+    texts, fitter = fit.fit_all(orig0, load_ko())
+    with open(os.path.join(ROOT, 'temp/fitted.json'), 'w', encoding='utf-8') as f:   # for check_layout.py
+        json.dump([[*k, t] for k, t in sorted(fitter.fit.items())], f, ensure_ascii=False)
+    ja, ko = fitter.jp, fitter.names[0]
+
+    def item_len(i):
+        return ja.length(1, i), ko.length(1, i)
+    report = repack(t2, enc_for_sec, texts, item_len)
+    print(loose.build(t2, orig0, enc_for_sec, ko, item_len))
     strtab.apply(t2, 'B', enc('B'))
     strtab.apply(t2, 'A', enc('A', 'A'))
     print(saveui.build(t2, {'A': enc('A', 'A'), 'B': enc('B')}))
@@ -221,26 +217,20 @@ def build_image(t2):
             put(t2, base + mod_off(h), minimods.site_hook(t2[base + mod_off(h):base + mod_off(h) + 30], h,
                                                           labels['render']))
         # scene-local glyph blocks: g2 (module-global overflow) first, then the scene's own glyphs
-        regions = {}
-        for sc, bo, ad, nb in m['exc']:
-            regions.setdefault(sc - 1, []).append((bo, ad, nb))
         for k, chars in local.items():
             data = glyphs.pack_glyphs(g2 + chars)
-            pos = 0
-            for bo, ad, nb in regions.get(k, [(1, 0xC000, 0x2000)]):
-                part = data[pos:pos + nb // glyphs.GSIZE * glyphs.GSIZE]
-                put(t2, scene_pkg(k) * SEC + bo * 0x2000 + (ad - 0xC000), part, expect_zero=True)
-                pos += len(part)
-            assert pos == len(data), (name, k, len(data), pos)
+            for off, part in scenemem.build([(1, 0, data)]) if k == 'A' else scenemem.place(k + 1, data):
+                put(t2, scene_pkg(k) * SEC + off, part, expect_zero=True)
     # field module: load R0 into bank 80:1000 at module entry
     bsec = MODULES['B']['sec'] * SEC
     src = f'FONTBANK = ${MODULES["B"]["fontload"][0]:02x}\nNSEC = 4\nSEC_HI = ${FONT_SEC >> 8:02x}\nSEC_LO = ${FONT_SEC & 0xff:02x}\n' + hangul.FONTLOAD
     stub = MODULES['B']['stub']
     fl, _ = asm(src, stub)
-    assert stub + len(fl) <= 0xE000
+    assert stub + len(fl) <= 0xDEA0   # glyph region R2 follows
     put(t2, bsec + mod_off(stub), fl, expect_zero=True)
-    assert t2[bsec:bsec + 4] == bytes.fromhex('62205440')
-    put(t2, bsec, bytes([0x20, stub & 0xFF, stub >> 8, 0xEA]))
+    entry, _ = asm(f'STUB = ${stub:04x}\n' + hangul.FIELD_ENTRY, 0x6000)
+    assert t2[bsec:bsec + len(entry)] == bytes.fromhex('62205440204e40')
+    put(t2, bsec, entry)
     print(battle.build(t2, onebyte, plans['B'][0][:256]))
     orig = open(os.path.join(ROOT, 'temp/track02.bin'), 'rb').read()
     print(namescr.build(t2, onebyte, orig)[0])
@@ -266,7 +256,7 @@ def write_bin(t2_new):
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     if os.path.exists(OUT):
         os.remove(OUT)
-    subprocess.run(['cp', '-c', ORIG, OUT], check=True)
+    shutil.copyfile(ORIG, OUT)
     out = open(OUT, 'r+b')
     changed = [i for i in range(T2_SECS) if t2_new[i * SEC:(i + 1) * SEC] != t2_old[i * SEC:(i + 1) * SEC]]
     for i in changed:
@@ -285,22 +275,8 @@ def write_bin(t2_new):
     return changed
 
 
-def extract_t2():
-    """temp/track02.bin = user data of track 2 of the original image (input of every tool)."""
-    p = os.path.join(ROOT, 'temp/track02.bin')
-    if not os.path.exists(p):
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        f = open(ORIG, 'rb')
-        data = bytearray()
-        for i in range(T2_SECS):
-            f.seek(T2_OFF + i * 2352 + 16)
-            data += f.read(SEC)
-        open(p, 'wb').write(data)
-
-
 if __name__ == '__main__':
-    extract_t2()
-    t2 = bytearray(open(os.path.join(ROOT, 'temp/track02.bin'), 'rb').read())
+    t2 = bytearray(track.load())
     assert len(t2) == T2_SECS * SEC
     rep = build_image(t2)
     open(os.path.join(ROOT, 'temp/track02_kor.bin'), 'wb').write(t2)
