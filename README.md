@@ -67,7 +67,7 @@ PC엔진 슈퍼 CD-ROM² RPG 『성야물어(聖夜物語) ANEARTH FANTASY STORI
 - **명령줄**:
 
   ```sh
-  xdelta3 -d -s "원본.iso" seiya_kor_2026-12-25.xdelta seiya_kor.iso
+  xdelta3 -d -s "원본.iso" seiya_kor_2026-12-25-2.xdelta seiya_kor.iso
   ```
 
 결과 파일 이름을 **`seiya_kor.iso`** 로 맞추고, 받은 `seiya_kor.cue` 를 같은 폴더에 둡니다.
@@ -83,7 +83,7 @@ PC엔진 슈퍼 CD-ROM² RPG 『성야물어(聖夜物語) ANEARTH FANTASY STORI
 
 ### 잘 됐는지 확인하기
 
-패치 결과 `seiya_kor.iso` 의 MD5 가 `b57c344dd981fe9dcce2bbe0dbdeeea8` 이면 정상입니다.
+패치 결과 `seiya_kor.iso` 의 MD5 가 `3e72080bffd5bd4eb72a4bcab7006407` 이면 정상입니다.
 다르면 원본 이미지가 다른 판(덤프)일 가능성이 큽니다.
 
 ## 2026-12-25 판에서 고친 것
@@ -93,6 +93,7 @@ PC엔진 슈퍼 CD-ROM² RPG 『성야물어(聖夜物語) ANEARTH FANTASY STORI
 - 상점 목록에서 이름·가격 줄이 어긋나던 문제
 - 대사가 창을 넘쳐 화자 이름이 사라지거나, 빈 줄이 끼거나, 낱말이 줄 끝에서 잘리고 띄어쓰기가 빠지던 문제(대사 전체 재배치)
 - 배경음악이 바뀐 뒤 일부 글자가 깨지던 문제
+- (2차, 2026-12-25-2) 대사 끝에 다음 화자 이름이 붙어 나오던 문제, 선택지 두 개가 한 줄에 섞이던 메뉴 6곳
 
 예전 판으로 만든 **상태 저장(스테이트)** 은 쓰지 말고, 게임을 새로 켜서 게임 안 세이브로 이어 하세요.
 

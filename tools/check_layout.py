@@ -3,7 +3,7 @@
 usage: check_layout.py [hero name length ...]   (default 1 to 8)
 1. Every blob keeps the commands and entry points of the original (only text differs).
 2. Every built message has the glyph count, inserted names and line breaks planned by tools/fit.py (temp/fitted.json, which also knows
-   the {w} marks), and none is cut by the automatic wrap, leaves an empty row or breaks the page unplanned in the
+   the {w} marks), and none is cut by the automatic wrap, puts a speaker name behind other text, leaves an empty row or breaks the page unplanned in the
    message box model (tools/layout.py).
 3. Shop rows have the width of the original rows.
 Exit 1 when anything differs.
@@ -94,12 +94,38 @@ def texts(jp, ko, plan):
     return bad, n
 
 
+def menus(jp, t2):
+    """Choices of narrow windows: the translation needs one {n} line per row of the original (which often breaks
+    its rows with the automatic wrap, so a missing {n} is easy to overlook)."""
+    ko = {(h, k): t for h, (_, kd, _) in repack.load_ko().items() for k, t in kd.items()}
+    names, bad = Names(t2, False), {}
+
+    def on(sec, i, node, box):
+        if box.win is None:
+            return box
+        md5 = jp.packs[sec][i].md5
+        t = ko.get((md5, node[1]), '')
+        box = Box(box)
+        n, fresh = 0, True
+        for op, val, _ in node[3]:
+            if op == 'tag':
+                continue
+            n += fresh
+            fresh = bool(step(box, op, val, names)) or op == 'nl'
+        if fit.MENU.search(t) and '{%0407}' not in t and box.win[2] <= 16 and t.count('{n}') + 1 != n:
+            bad[md5, node[1]] = f'{sec}_{i} {node[1]}: menu of {n} rows: {t}'
+        return box
+    walk(jp, on)
+    return list(bad.values())
+
+
 def boxes(args):
     """Layout faults of the built text for one hero name length: {(pack, blob, key, segment): faults}."""
     hero, korean = args
     t2 = track.load()
     w, names = World(built() if korean else t2), Names(t2, korean, hero)
     jp, plan = World(t2), planned() if korean else {}
+    src = {(h, k): t for h, (_, _, jd) in repack.load_ko().items() for k, t in jd.items()}
     # node of the original at the same place as the built node with this offset
     at = {(s, i, y[4]): x for s, p in jp.packs.items() for i, b in p.items()
           for x, y in zip(b.nodes, w.packs[s][i].nodes) if x[0] == 't'}
@@ -112,10 +138,10 @@ def boxes(args):
         x = at[sec, i, node[4]]
         k = index[sec, i, x[4]]
         text = plan.get((jp.packs[sec][i].md5, x[1], x[2]))
-        if text is None:
+        if fit.LABEL.match(text or src.get((jp.packs[sec][i].md5, x[1]), '')) and box.open and box.col > box.start():
+            f = {'label'}       # speaker name printed behind the text before it
+        elif text is None:
             f = fit.seq_faults(Box(box), node[3], names) if not korean else ()    # shop rows: see rows()
-        elif fit.LABEL.match(text) and box.open and box.col > box.start():
-            f = ()      # a speaker name never starts in the middle of a line: not a real path
         else:
             f = fit.seq_faults(Box(box), fit.ops(text), names)
         if f:
@@ -135,6 +161,7 @@ def main():
     bad = structure(jp, ko)
     r, n = rows(jp, ko, Names(src, False), Names(src, True))
     bad += r
+    bad += menus(jp, src)
     r, m = texts(jp, ko, planned())
     bad += r
     print(f'{len(jp.packs)} packs, {n} shop rows, {m} messages')

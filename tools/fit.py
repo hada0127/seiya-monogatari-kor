@@ -205,7 +205,7 @@ def default_box(ja):
 
 
 # pieces that finish the word printed by the piece before them (no space between)
-JOINED = re.compile(r'(가|다|요|면|에|아|야|지|어|만|네|오|는|고|어라)(?=$|[!?.,‥… ])|나슈|라기보다|오오|끼이|을\(를\)|[!?.,‥…・]')
+JOINED = re.compile(r'(가|다|요|면|에|아|야|지|어|만|네|오|는|고|어라)(?=$|[!?.,‥… {])|나슈|라기보다|오오|끼이|을\(를\)|[!?.,‥…・]')
 TAG = re.compile(r'\{%[^}]*\}')
 
 
@@ -245,9 +245,32 @@ class Fitter:
             if h in self.blobs:
                 for i, s in enumerate(segments(self.blobs[h], k, t)):
                     self.seg[h, k, i] = s
+        for k in self._pages(t2):
+            if not MENU.search(self.seg.get(k, '{%05ff}')) and not self.seg[k].endswith('{@}'):
+                self.seg[k] += '{@}'
         self.fit = dict(self.seg)
         self.chained = chained(world, self.seg)
         self.bad = {}
+
+    def _pages(self, t2):
+        """Messages whose original text always ends by filling the last row: the game then waits for a button and
+        clears the box by itself. A shorter translation needs {@} there (the same routine, see $7061 and $72BF)."""
+        from layout import Names, walk
+        ends = {}
+        for hero in (1, 4, 8):
+            names = Names(t2, False, hero)
+
+            def on(sec, i, node, box):
+                if box.win is None:
+                    return box
+                box = Box(box)
+                play(box, node[3], names)
+                if any(o[0] != 'tag' for o in node[3]):
+                    ends.setdefault((self.w.packs[sec][i].md5, node[1], node[2]), set()).add(
+                        not box.open and node[3][-1][0] != 'wait')
+                return box
+            walk(self.w, on)
+        return [k for k, v in ends.items() if v == {True}]
 
     def _walk(self, ko=True):
         """{key: {entry state key: box}} with the current Korean text (or the original)."""
