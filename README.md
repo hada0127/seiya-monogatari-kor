@@ -83,7 +83,7 @@ PC엔진 슈퍼 CD-ROM² RPG 『성야물어(聖夜物語) ANEARTH FANTASY STORI
 
 ### 잘 됐는지 확인하기
 
-패치 결과 `seiya_kor.iso` 의 MD5 가 `5213c161496af0b68f25c6dc3f8bc73c` 이면 정상입니다.
+패치 결과 `seiya_kor.iso` 의 MD5 가 `b57c344dd981fe9dcce2bbe0dbdeeea8` 이면 정상입니다.
 다르면 원본 이미지가 다른 판(덤프)일 가능성이 큽니다.
 
 ## 2026-12-25 판에서 고친 것

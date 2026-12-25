@@ -171,7 +171,16 @@ def hchars(texts):
 def all_chars(t2):
     """Every Hangul syllable battle can display (used to order the shared field R0 slots)."""
     msgs_ko, en_ko, _ = load_ko()
-    return hchars(msgs_ko.values()) | hchars(en_ko.values()) | hchars(k for _, _, k in module_ko(t2))
+    return hchars(msgs_ko.values()) | hchars(en_ko.values()) | module_chars(t2)
+
+
+# result window: party name + this text, replaced in place (the next strings follow directly).
+# Six cells at most, padded with the terminator: the tiles after the sixth cell are the digits'
+RESULT = (0x87FA, 'の修得経験値', ' 획득경험치')
+
+
+def module_chars(t2):
+    return hchars(k for _, _, k in module_ko(t2)) | hchars([RESULT[2]])
 
 
 def r0_key(t2):
@@ -179,7 +188,7 @@ def r0_key(t2):
     lists, enemy names) first, then by the number of piece variants that use them."""
     msgs_ko, en_ko, _ = load_ko()
     allc = all_chars(t2)
-    modglobal = hchars(k for _, _, k in module_ko(t2)) | hchars(en_ko.values())
+    modglobal = module_chars(t2) | hchars(en_ko.values())
     count = {}
     for h, secs in variants(t2).items():
         pr = parse(t2[secs[0] * 2048:secs[0] * 2048 + PIECE])
@@ -279,7 +288,7 @@ def build(t2, onebyte, field_r0):
     for h, secs in var.items():
         pr = parse(t2[secs[0] * 2048:secs[0] * 2048 + PIECE])
         vchars[h] = hchars(msgs_ko[s] for s, _ in pr['msgs'].values())
-    modglobal = hchars(k for _, _, k in mk) | hchars(en_ko.values())
+    modglobal = module_chars(t2) | hchars(en_ko.values())
     import namegrid
     n_, p_ = namegrid.tables(onebyte, list(field_r0))
     code, lab, regs, gcap = layout((n_, bytes(len(p_))))
@@ -308,6 +317,10 @@ def build(t2, onebyte, field_r0):
         out += enc.text(k) + b'\0'
     size = MLIST['end'] - MLIST['start']
     assert len(out) <= size, ('module list', len(out), size)
+    at, ja, ko = base + RESULT[0] - 0x6000, RESULT[1].encode('cp932'), enc.text(RESULT[2])
+    assert t2[at:at + len(ja)] == ja and len(ko) <= len(ja), (len(ko), len(ja))
+    assert len(RESULT[2]) <= len(RESULT[1]), 'result window text is wider than the original'
+    t2[at:at + len(ja)] = ko.ljust(len(ja), b'\0')
     m0 = bytes(t2[base:base + 0xC000])
     t2[base + MLIST['start'] - 0x6000:base + MLIST['end'] - 0x6000] = bytes(out) + bytes(size - len(out))
     npatch = 0

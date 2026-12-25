@@ -1,8 +1,8 @@
 """Check the script packs of the built image against the original.
 
-usage: check_layout.py [hero name length ...]   (default 3 8)
+usage: check_layout.py [hero name length ...]   (default 1 to 8)
 1. Every blob keeps the commands and entry points of the original (only text differs).
-2. Every built message has the glyphs and line breaks planned by tools/fit.py (temp/fitted.json, which also knows
+2. Every built message has the glyph count, inserted names and line breaks planned by tools/fit.py (temp/fitted.json, which also knows
    the {w} marks), and none is cut by the automatic wrap, leaves an empty row or breaks the page unplanned in the
    message box model (tools/layout.py).
 3. Shop rows have the width of the original rows.
@@ -82,7 +82,7 @@ def kinds(seq):
 
 
 def texts(jp, ko, plan):
-    """Built messages whose glyph sequence is not the planned one."""
+    """Built messages whose layout (glyphs, spaces, names, breaks; not the glyphs themselves) is not the planned one."""
     bad, n = [], 0
     for sec, p in jp.packs.items():
         for i, b in p.items():
@@ -129,7 +129,7 @@ def boxes(args):
 
 
 def main():
-    heroes = [int(x) for x in sys.argv[1:]] or [3, 8]
+    heroes = [int(x) for x in sys.argv[1:]] or list(range(1, 9))
     src = track.load()
     jp, ko = World(src), World(built())
     bad = structure(jp, ko)

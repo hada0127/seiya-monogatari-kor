@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")/.."
 .venv/bin/python tools/build.py
-.venv/bin/python tools/check_layout.py 1 3 5 8
+.venv/bin/python tools/check_layout.py
 mkdir -p patch
 rm -f patch/seiya_kor.xdelta
 xdelta3 -e -9 -S djw -s original/seiya.iso output/seiya_kor.iso patch/seiya_kor.xdelta
