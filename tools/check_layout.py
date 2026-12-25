@@ -94,26 +94,35 @@ def texts(jp, ko, plan):
     return bad, n
 
 
-def menus(jp, t2):
+def menu_rows(box, seq, names):
+    """Rows that text ops really use when printed from this box state."""
+    box, n, fresh = Box(box), 0, True
+    for op, val, _ in seq:
+        if op not in ('tag', 'auto'):
+            n += fresh
+            fresh = bool(step(box, op, val, names)) or op == 'nl'
+    return n
+
+
+def menus(jp, t2, plan):
     """Choices of narrow windows: the translation needs one {n} line per row of the original (which often breaks
-    its rows with the automatic wrap, so a missing {n} is easy to overlook)."""
+    its rows with the automatic wrap, so a missing {n} is easy to overlook), and its fitted text the same rows."""
     ko = {(h, k): t for h, (_, kd, _) in repack.load_ko().items() for k, t in kd.items()}
-    names, bad = Names(t2, False), {}
+    jn, kn, bad = Names(t2, False), Names(t2, True), {}
 
     def on(sec, i, node, box):
         if box.win is None:
             return box
         md5 = jp.packs[sec][i].md5
         t = ko.get((md5, node[1]), '')
+        if fit.MENU.search(t) and '{%0407}' not in t and box.win[2] <= 16:
+            n = menu_rows(box, node[3], jn)
+            got = {t.count('{n}') + 1, menu_rows(box, fit.ops(plan[md5, node[1], node[2]]), kn)}
+            if got != {n}:
+                bad[md5, node[1]] = f'{sec}_{i} {node[1]}: menu of {n} rows, not {sorted(got)}: {t}'
         box = Box(box)
-        n, fresh = 0, True
         for op, val, _ in node[3]:
-            if op == 'tag':
-                continue
-            n += fresh
-            fresh = bool(step(box, op, val, names)) or op == 'nl'
-        if fit.MENU.search(t) and '{%0407}' not in t and box.win[2] <= 16 and t.count('{n}') + 1 != n:
-            bad[md5, node[1]] = f'{sec}_{i} {node[1]}: menu of {n} rows: {t}'
+            step(box, op, val, jn)
         return box
     walk(jp, on)
     return list(bad.values())
@@ -161,8 +170,9 @@ def main():
     bad = structure(jp, ko)
     r, n = rows(jp, ko, Names(src, False), Names(src, True))
     bad += r
-    bad += menus(jp, src)
-    r, m = texts(jp, ko, planned())
+    plan = planned()
+    bad += menus(jp, src, plan)
+    r, m = texts(jp, ko, plan)
     bad += r
     print(f'{len(jp.packs)} packs, {n} shop rows, {m} messages')
     ids = {h: v[0] for h, v in repack.load_ko().items()}
